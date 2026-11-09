@@ -1,0 +1,6 @@
+pandas
+pyarrow
+numpy
+datasets
+math-verify[antlr4_13_2]
+vllm  # GPU only; also installs torch

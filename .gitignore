@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+out/
+outputs/
+*.parquet
+.ipynb_checkpoints/
+.venv/
+output/
+.DS_Store
+.vscode/
+CLAUDE.md
