@@ -11,7 +11,7 @@ Step 1 of the project: score DeepScaleR problems on the base model, sort them in
 | `src/difficulty_bins/data.py` | `load_problems`, `is_excluded`, `assign_bin`, `make_splits` |
 | `src/difficulty_bins/excluded_problems.csv` | problems dropped before binning, with a reason for each |
 | `scripts/difficulty_bins.py` | the whole step from the command line |
-| `notebooks/difficulty_bins/scoring[gpu].ipynb` | the same run as the script, plus an inspection of the results (needs a GPU) |
+| `notebooks/difficulty_bins/scoring_gpu.ipynb` | the same run as the script, plus an inspection of the results (needs a GPU) |
 | `notebooks/difficulty_bins/data_analysis.ipynb` | analysis of the scored problems (no GPU) |
 | `tests/test_difficulty_bins.py` | tests for `data.py` and the exclusion list |
 
@@ -19,7 +19,7 @@ Shared code: `src/prompt.py` (prompt format), `src/generate.py` (vLLM sampling),
 
 ## Running it
 
-On a machine with a CUDA GPU, after `pip install -r requirements.txt`, run `notebooks/difficulty_bins/scoring[gpu].ipynb`, or from the project folder:
+On a machine with a CUDA GPU, after `pip install -r requirements.txt`, run `notebooks/difficulty_bins/scoring_gpu.ipynb`, or from the project folder:
 
 ```bash
 python scripts/difficulty_bins.py --n N --n-train-per-bin N_TRAIN --out-dir output/difficulty_bins_base_model
