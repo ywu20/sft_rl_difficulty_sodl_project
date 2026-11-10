@@ -1,0 +1,1 @@
+Turns off thinking because generates really long reasoning traces and we want to fit our short context length. 
