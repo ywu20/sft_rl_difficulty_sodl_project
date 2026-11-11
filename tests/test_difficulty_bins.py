@@ -1,4 +1,4 @@
-"""Tests for src/difficulty_bins/data.py, on small made-up data (no GPU or internet).
+"""Tests for src/difficulty_bins/difficulty_bins.py, on small made-up data (no GPU or internet).
 
     python tests/test_difficulty_bins.py
 """
@@ -11,14 +11,14 @@ import types
 import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from src.difficulty_bins import data  # noqa: E402
+from src.difficulty_bins import difficulty_bins  # noqa: E402
 
 
 def check_assign_bin():
     want = {0: "never", 1: "hard", 2: "hard", 3: "medium", 4: "medium", 6: "medium",
             7: "easy", 9: "easy", 10: "easy"}
     for c, w in want.items():
-        got = data.assign_bin(c)
+        got = difficulty_bins.assign_bin(c)
         assert got == w, f"assign_bin({c}) returned {got!r}, expected {w!r}"
 
 
@@ -44,10 +44,10 @@ def check_load_problems():
     real = sys.modules.get("datasets")
     sys.modules["datasets"] = fake
     try:
-        df = data.load_problems(10, seed=0)
-        df_again = data.load_problems(10, seed=0)
-        df_big = data.load_problems(20, seed=0)
-        df_all = data.load_problems(1000, seed=0)
+        df = difficulty_bins.load_problems(10, seed=0)
+        df_again = difficulty_bins.load_problems(10, seed=0)
+        df_big = difficulty_bins.load_problems(20, seed=0)
+        df_all = difficulty_bins.load_problems(1000, seed=0)
     finally:
         if real is not None:
             sys.modules["datasets"] = real
@@ -72,7 +72,7 @@ def check_load_problems():
 def check_make_splits():
     bins = ["easy"] * 700 + ["medium"] * 300 + ["hard"] * 50 + ["never"] * 40
     problems = pd.DataFrame({"id": [f"p{i}" for i in range(len(bins))], "bin": bins})
-    s = data.make_splits(problems, n_test=100, seed=0)
+    s = difficulty_bins.make_splits(problems, n_test=100, seed=0)
     assert isinstance(s, pd.Series), "should return a pandas Series"
     assert s.index.equals(problems.index), "the Series should have the same index as the problems"
 
@@ -83,43 +83,23 @@ def check_make_splits():
     assert counts(s, "medium") == {"test": 100, "train": 200}, f"medium (300 problems) split is {counts(s, 'medium')}, expected 100 test / 200 train"
     assert counts(s, "hard") == {"test": 50}, f"hard (50 problems) split is {counts(s, 'hard')}, expected all 50 in test"
     assert counts(s, "never") == {"never": 40}, "never-solved problems should be labeled never"
-    assert s.equals(data.make_splits(problems, n_test=100, seed=0)), "same seed should give the same splits"
+    assert s.equals(difficulty_bins.make_splits(problems, n_test=100, seed=0)), "same seed should give the same splits"
     easy_test = problems.loc[(problems["bin"] == "easy") & (s == "test"), "id"]
     assert list(easy_test) != [f"p{i}" for i in range(100)], "the split should be random, not just the first rows"
 
-    full = data.make_splits(problems, n_test=100, n_val=100, n_train=150, seed=0)
+    full = difficulty_bins.make_splits(problems, n_test=100, n_val=100, n_train=150, seed=0)
     assert counts(full, "easy") == {"test": 100, "val": 100, "train": 150, "leftover": 350}, f"easy split is {counts(full, 'easy')}, expected 100 test / 100 val / 150 train / 350 leftover"
     assert counts(full, "medium") == {"test": 100, "val": 100, "train": 100}, f"medium split is {counts(full, 'medium')}, expected 100 test / 100 val / 100 train"
     assert (full[s == "test"] == "test").all(), "adding val or capping train should not change which problems are test"
 
-    rl = data.make_splits(problems, n_train=250, seed=0)  # the RL use: training problems only
+    rl = difficulty_bins.make_splits(problems, n_train=250, seed=0)  # the RL use: training problems only
     assert counts(rl, "easy") == {"train": 250, "leftover": 450}, f"RL split of easy is {counts(rl, 'easy')}, expected 250 train / 450 leftover"
     assert counts(rl, "hard") == {"train": 50}, f"RL split of hard is {counts(rl, 'hard')}, expected all 50 in train"
 
 
-def check_excluded_problems():
-    listed = pd.read_csv(data.EXCLUDED_PATH)
-    assert list(listed.columns) == ["id", "reason", "note"], f"columns are {list(listed.columns)}, expected id, reason, note"
-    assert listed["id"].str.fullmatch(r"dsr_\d{5}").all(), "every id should look like dsr_00042"
-    assert listed["id"].is_unique, "an id is listed twice"
-    reasons = {"wrong_label", "grader_miss", "unanswerable", "needs_diagram"}
-    assert set(listed["reason"]) <= reasons, f"unknown reasons: {set(listed['reason']) - reasons}"
-    assert listed["note"].notna().all(), "every excluded problem needs a note saying why"
-
-    problems = pd.DataFrame({
-        "id": [listed["id"].iloc[0], "dsr_99990", "dsr_99991", "dsr_99992"],
-        "problem": ["a listed problem",
-                    "Estimate N. An estimate of E will earn 20 points.",
-                    "Estimate the area of the triangle.",  # no scoring rule: an ordinary question
-                    "What is 2+2?"],
-    })
-    got = data.is_excluded(problems).tolist()
-    assert got == [True, True, False, False], f"is_excluded gave {got}, expected [True, True, False, False]"
-
 if __name__ == "__main__":
     n_pass = 0
-    for name, fn in [("assign_bin", check_assign_bin), ("load_problems", check_load_problems), ("make_splits", check_make_splits),
-                     ("excluded_problems", check_excluded_problems)]:
+    for name, fn in [("assign_bin", check_assign_bin), ("load_problems", check_load_problems), ("make_splits", check_make_splits)]:
         try:
             fn()
             print(f"PASS  {name}")
@@ -129,4 +109,4 @@ if __name__ == "__main__":
         except Exception:
             print(f"FAIL  {name} crashed:")
             traceback.print_exc()
-    print(f"\n{n_pass}/4 passing")
+    print(f"\n{n_pass}/3 passing")

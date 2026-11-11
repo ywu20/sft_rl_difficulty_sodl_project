@@ -1,5 +1,0 @@
-id,reason,note
-dsr_24808,wrong_label,divisors of 1320 = 2^3*3*5*11 is 32; reference says 24
-dsr_12749,wrong_label,-t^2+14t+40=77 gives largest t = 7+2*sqrt(3); reference says 11
-dsr_39473,grader_miss,reference written \mbox{four}; the grader can't match 4
-dsr_26331,needs_diagram,depends on a diagram not in the dataset

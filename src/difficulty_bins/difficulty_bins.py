@@ -3,36 +3,11 @@
 Method and design choices are in README.md in this folder.
 """
 
-import os
-
 import numpy as np
 import pandas as pd
 
 # Difficulty bins by correct attempts out of 10, from the proposal.
 BINS = ["never", "hard", "medium", "easy"]
-
-# Problems found by reading to be unfair to grade (wrong labels, answers the grader
-# can't match, missing diagrams), one row each with id, reason and note. Add rows
-# as curation of the never-solved set finds them.
-EXCLUDED_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "excluded_problems.csv")
-
-
-def is_excluded(problems):
-    """Boolean mask over `problems` (columns "id" and "problem"): problems to drop.
-
-    Two kinds, neither of which can be graded right or wrong fairly:
-      - estimation questions ("Estimate ... An estimate of E will earn ... points"),
-        which their contests score by closeness, so there is no exact answer;
-      - problems listed by hand in excluded_problems.csv.
-
-    Excluded problems are still scored, so the scoring order and saved chunks don't
-    change; drop them before binning, splitting or evaluation.
-    """
-    estimation = (problems["problem"].str.contains(r"\bEstimate\b", regex=True)
-                  & problems["problem"].str.contains("points", regex=False))
-    listed = problems["id"].isin(pd.read_csv(EXCLUDED_PATH)["id"])
-    return estimation | listed
-
 
 def assign_bin(c):
     """Bin for `c` correct attempts out of 10: 0 never, 1-2 hard, 3-6 medium, 7-10 easy."""
