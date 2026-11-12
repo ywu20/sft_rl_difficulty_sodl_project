@@ -152,6 +152,51 @@ def check_masking(trainer):
          c. the example is shorter than trainer.args.max_length.
     """
     example = trainer.train_dataset[0]
+    print("prepared example keys:", list(example.keys()))
+    ids = list(example["input_ids"])
+
+    # 1-2. One True/False per token: does it count in the loss?
+    if "labels" in example:
+        in_loss = [label != -100 for label in example["labels"]]
+    elif "completion_mask" in example:
+        in_loss = [bool(m) for m in example["completion_mask"]]
+    else:
+        raise AssertionError(
+            f"no 'labels' or 'completion_mask' in the prepared example (keys: {list(example.keys())})"
+        )
+    assert len(in_loss) == len(ids), "loss mask and input_ids have different lengths"
+
+    # 3-4. Split and decode.
+    tok = trainer.processing_class
+    prompt_ids = [t for t, keep in zip(ids, in_loss) if not keep]
+    answer_ids = [t for t, keep in zip(ids, in_loss) if keep]
+    print(f"--- NOT in loss ({len(prompt_ids)} tokens) ---")
+    print(tok.decode(prompt_ids))
+    answer_text = tok.decode(answer_ids)
+    print(f"--- IN loss ({len(answer_ids)} tokens), last 300 chars ---")
+    print(answer_text[-300:])
+    print(f"--- total {len(ids)} tokens, max_length {trainer.args.max_length} ---")
+
+    # 5a. No loss, then loss, never back: once a True appears, no False follows.
+    assert any(in_loss), "no token is in the loss"
+    first = in_loss.index(True)
+    assert all(in_loss[first:]), (
+        "the loss tokens are not one block at the end: part of the prompt is in the "
+        "loss, or part of the answer is masked out"
+    )
+    assert not any(in_loss[:first]), "loss on prompt tokens"
+    # 5b. The model learns to stop.
+    im_end = tok.convert_tokens_to_ids("<|im_end|>")
+    assert answer_ids[-1] == im_end, (
+        f"the answer ends with token {answer_ids[-1]}, not <|im_end|> ({im_end}): "
+        "the model would not learn to stop (check eos_token in SFTConfig)"
+    )
+    # 5c. Nothing cut off.
+    assert len(ids) < trainer.args.max_length, (
+        f"example is {len(ids)} tokens, max_length is {trainer.args.max_length}: "
+        "it was probably truncated"
+    )
+    print("masking OK")
 
 
 def main():
