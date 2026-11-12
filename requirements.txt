@@ -3,4 +3,5 @@ pyarrow
 numpy
 datasets
 math-verify[antlr4_13_2]
-vllm  # GPU only; also installs torch
+vllm  # GPU only; also installs torch and transformers
+trl   # GPU only; SFT (step 3). Check `pip check` after installing: vllm and trl both pin transformers

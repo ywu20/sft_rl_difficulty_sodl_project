@@ -111,7 +111,7 @@ def _parse(argv):
 def check_parse_args():
     args = _parse(["--problems", "p.parquet"])
     want = {"problems": "p.parquet", "out_dir": "output/sft_data", "model": "Qwen/Qwen3-8B",
-            "temperature": 0.7, "top_p": 0.8, "top_k": 20, "max_tokens": 4096, "chunk": 200, "seed": 0}
+            "temperature": 0.7, "top_p": 0.8, "top_k": 20, "max_tokens": 4096, "chunk": 500, "seed": 0}
     for name, value in want.items():
         assert hasattr(args, name), f"args has no {name}; flags with dashes are read with underscores (--out-dir -> args.out_dir)"
         got = getattr(args, name)

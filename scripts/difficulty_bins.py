@@ -58,7 +58,7 @@ def main():
         default=0.95,
         help="0.95 = evaluation setting of Yue et al.",
     )
-    ap.add_argument("--chunk", type=int, default=100, help="problems per saved file")
+    ap.add_argument("--chunk", type=int, default=500, help="problems per saved file")
     ap.add_argument(
         "--n-test-per-bin",
         type=int,

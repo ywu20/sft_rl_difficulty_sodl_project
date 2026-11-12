@@ -14,7 +14,7 @@ Each step has its own README with its files, how to run it, outputs, method and 
 |---|---|---|
 | 1. Difficulty bins | [src/difficulty_bins](src/difficulty_bins/README.md) | Done: 8,500 problems scored, splits locked |
 | 2. SFT data (teacher solutions) | [src/generate_teacher_solutions](src/generate_teacher_solutions/README.md) | Code done, tests pass; pilot on the cluster next |
-| 3. SFT | [src/sft](src/sft/README.md) | Not started |
+| 3. SFT | [src/sft](src/sft/README.md) | Skeleton (TRL); waiting for step 2 data |
 | 4. RL | [src/rl](src/rl/README.md) | Not started |
 | 5. Evaluation | [src/evaluation](src/evaluation/README.md) | pass@k estimator in progress |
 

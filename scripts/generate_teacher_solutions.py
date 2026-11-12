@@ -89,7 +89,7 @@ def parse_args():
         default=4096,
         help="the student's cap, so no target is longer than it can write",
     )
-    ap.add_argument("--chunk", type=int, default=200, help="problems per saved file")
+    ap.add_argument("--chunk", type=int, default=500, help="problems per saved file")
     ap.add_argument("--seed", type=int, default=0)
     return ap.parse_args()
 
