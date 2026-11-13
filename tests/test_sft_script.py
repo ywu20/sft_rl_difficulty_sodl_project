@@ -168,11 +168,38 @@ def check_masking_catches_bad():
     _expect_assertion(_fake_trainer(_with_completion_mask(loss_on_prompt)), "loss on part of the prompt (completion_mask form)")
 
 
+def check_mean_val_loss():
+    # What Trainer logs with a dict of eval sets: one entry per level per evaluation,
+    # mixed with training-loss entries.
+    log = [
+        {"loss": 0.9, "step": 5, "epoch": 0.5},
+        {"eval_easy_loss": 0.30, "step": 10, "epoch": 1.0},
+        {"eval_medium_loss": 0.60, "step": 10, "epoch": 1.0},
+        {"eval_hard_loss": 0.90, "step": 10, "epoch": 1.0},
+        {"loss": 0.5, "step": 15, "epoch": 1.5},
+        {"eval_easy_loss": 0.20, "step": 20, "epoch": 2.0},
+        {"eval_medium_loss": 0.50, "step": 20, "epoch": 2.0},
+        {"eval_hard_loss": 0.80, "step": 20, "epoch": 2.0},
+        {"eval_easy_loss": 0.10, "step": 30, "epoch": 3.0},
+        {"eval_medium_loss": 0.70, "step": 30, "epoch": 3.0},
+        {"eval_hard_loss": 1.30, "step": 30, "epoch": 3.0},
+        {"eval_easy_loss": 0.01, "step": 40, "epoch": 4.0},  # incomplete: skipped
+    ]
+    rows = script.mean_val_loss(log)
+    assert [r["step"] for r in rows] == [10, 20, 30], f"expected one row per complete evaluation, got steps {[r['step'] for r in rows]}"
+    means = [round(r["eval_mean_loss"], 6) for r in rows]
+    assert means == [0.6, 0.5, round(2.1 / 3, 6)], f"means are {means}, expected a plain average of the three levels"
+    best, best_dir = script.best_checkpoint(rows)
+    assert best_dir == "checkpoint-20", f"best is {best_dir}, expected checkpoint-20 (lowest mean, though easy is lowest at step 30)"
+    assert best["epoch"] == 2.0
+
+
 if __name__ == "__main__":
     n_pass = 0
     checks = [("build_trainer", check_build_trainer),
               ("check_masking: correct examples pass", check_masking_accepts_good),
-              ("check_masking: broken examples are caught", check_masking_catches_bad)]
+              ("check_masking: broken examples are caught", check_masking_catches_bad),
+              ("mean validation loss and best checkpoint", check_mean_val_loss)]
     for name, fn in checks:
         try:
             fn()

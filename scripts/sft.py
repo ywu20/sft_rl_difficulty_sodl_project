@@ -14,6 +14,8 @@ Outputs in --out-dir/{bin} (default output/sft/{bin}):
     final/                  the trained model and tokenizer (what evaluation and RL load)
     checkpoint-*/           per-epoch checkpoints (model only)
     log_history.json        training and validation losses, per bin
+    val_loss.json           validation loss per epoch, per bin and averaged over the
+                            three bins, and the checkpoint with the lowest average
     run_settings.json       the flags this run used
 
 Before the three real runs: tune the learning rate on medium, choosing by validation
@@ -199,6 +201,41 @@ def check_masking(trainer):
     print("masking OK")
 
 
+def mean_val_loss(log_history, bins=BINS):
+    """One row per evaluation: step, epoch, each level's validation loss, and their mean.
+
+    The mean is a plain average of the three levels, so each level counts equally.
+    Pooling all validation tokens instead would be mostly hard, whose answers are about
+    2.7x as long as easy ones. Evaluations missing a level are skipped.
+    """
+    by_step = {}
+    for entry in log_history:
+        for b in bins:
+            key = f"eval_{b}_loss"
+            if key in entry:
+                row = by_step.setdefault(
+                    entry["step"], {"step": entry["step"], "epoch": entry.get("epoch")}
+                )
+                row[key] = entry[key]
+    rows = []
+    for step in sorted(by_step):
+        row = by_step[step]
+        if all(f"eval_{b}_loss" in row for b in bins):
+            row["eval_mean_loss"] = sum(row[f"eval_{b}_loss"] for b in bins) / len(bins)
+            rows.append(row)
+    return rows
+
+
+def best_checkpoint(rows):
+    """The evaluation with the lowest mean validation loss, and its checkpoint folder.
+
+    Evaluation and saving both happen once per epoch, so the evaluation at step S
+    matches the folder checkpoint-S.
+    """
+    best = min(rows, key=lambda r: r["eval_mean_loss"])
+    return best, f"checkpoint-{best['step']}"
+
+
 def main():
     args = parse_args()
     run_dir = os.path.join(args.out_dir, args.bin)
@@ -222,6 +259,21 @@ def main():
     with open(os.path.join(run_dir, "log_history.json"), "w") as f:
         json.dump(trainer.state.log_history, f, indent=2)
     print(f"saved {final_dir}")
+
+    # Mean validation loss per epoch, and the checkpoint where it is lowest.
+    rows = mean_val_loss(trainer.state.log_history)
+    if rows:
+        best, best_dir = best_checkpoint(rows)
+        with open(os.path.join(run_dir, "val_loss.json"), "w") as f:
+            json.dump({"per_eval": rows, "best_checkpoint": best_dir, "best": best}, f, indent=2)
+        print("\nvalidation loss per epoch (mean = plain average of the three levels):")
+        for r in rows:
+            print(
+                f"  epoch {r['epoch']:.2f}  step {r['step']:>5}  "
+                + "  ".join(f"{b} {r[f'eval_{b}_loss']:.4f}" for b in BINS)
+                + f"  mean {r['eval_mean_loss']:.4f}"
+            )
+        print(f"lowest mean validation loss: {best_dir} (epoch {best['epoch']:.2f})")
 
 
 if __name__ == "__main__":
