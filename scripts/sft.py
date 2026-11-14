@@ -103,8 +103,10 @@ def build_trainer(args, train, evals, run_dir):
         per_device_eval_batch_size=args.batch_size,
         gradient_accumulation_steps=args.grad_accum,
         # evaluate, save, log
-        eval_strategy="epoch",  # validation loss on every bin, once per epoch
-        save_strategy="epoch",
+        eval_strategy="steps",  # validation loss on every bin...
+        eval_steps=20,  # ...every 20 steps (60 steps = 1 epoch)
+        save_strategy="steps",  # a checkpoint at the same steps
+        save_steps=20,
         save_only_model=True,  # no optimizer state: 3.4 GB per checkpoint, not ~10
         logging_steps=5,
         report_to=args.report_to,
