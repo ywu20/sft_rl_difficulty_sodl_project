@@ -15,14 +15,15 @@ from src.sft import sft  # noqa: E402
 
 
 def _write_sft_files(folder):
+    # Each file: n rows labeled with its split, then 2 rows labeled "leftover" that must be skipped.
     for b, n_train in [("easy", 3), ("medium", 3), ("hard", 3)]:
         for split, n in [("train", n_train), ("val", 2)]:
             pd.DataFrame({
-                "id": [f"{b}{split}{i}" for i in range(n)],
+                "id": [f"{b}{split}{i}" for i in range(n + 2)],
                 "bin": b,
-                "split": split,
-                "prompt": [f"<|im_start|>user\n{b} problem {i}<|im_end|>\n<|im_start|>assistant\n" for i in range(n)],
-                "response": [f"{b} solution {i} \\boxed{{{i}}}" for i in range(n)],
+                "split": [split] * n + ["leftover"] * 2,
+                "prompt": [f"<|im_start|>user\n{b} problem {i}<|im_end|>\n<|im_start|>assistant\n" for i in range(n + 2)],
+                "response": [f"{b} solution {i} \\boxed{{{i}}}" for i in range(n + 2)],
                 "n_tokens": 10,
             }).to_parquet(os.path.join(folder, f"{b}_{split}.parquet"), index=False)
 
@@ -32,7 +33,8 @@ def check_load_sft_splits():
         _write_sft_files(tmp)
         train, evals = sft.load_sft_splits(tmp, "medium")
     assert train.column_names == ["prompt", "completion"], f"train columns are {train.column_names}"
-    assert len(train) == 3 and train[0]["completion"] == "medium solution 0 \\boxed{0}", "train should be the bin's train file"
+    assert len(train) == 3 and train[0]["completion"] == "medium solution 0 \\boxed{0}", \
+        "train should be the bin's train-file rows labeled train (leftover rows skipped)"
     assert sorted(evals) == ["easy", "hard", "medium"], "validation should cover every bin"
     assert all(len(d) == 2 and d.column_names == ["prompt", "completion"] for d in evals.values())
     assert evals["hard"][1]["prompt"].endswith("<|im_start|>assistant\n"), "prompt should be kept exactly"

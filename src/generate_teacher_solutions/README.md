@@ -29,6 +29,16 @@ Pilot one chunk interactively first (accuracy, truncation, tokens/s; watch `nvid
 - `{bin}_{split}.parquet`: the SFT data (id, bin, split, prompt, response, n_tokens)
 - `settings.json`: sampling settings; a rerun with different settings stops
 
+**Shared on Hugging Face** as the public dataset `yuqing-wu/sodl-sft-data`. `dataset_card.md` in this folder is its README (file structure, columns, keep rates, caveats). Upload the data, then the card:
+
+```bash
+hf upload yuqing-wu/sodl-sft-data output/sft_data . --repo-type dataset --exclude "responses/*"
+```
+
+```bash
+hf upload yuqing-wu/sodl-sft-data src/generate_teacher_solutions/dataset_card.md README.md --repo-type dataset
+```
+
 ## Method
 
 Rejection sampling: each problem gets attempts until one is usable, up to 8.

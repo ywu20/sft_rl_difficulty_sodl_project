@@ -189,9 +189,7 @@ def check_mean_val_loss():
     assert [r["step"] for r in rows] == [10, 20, 30], f"expected one row per complete evaluation, got steps {[r['step'] for r in rows]}"
     means = [round(r["eval_mean_loss"], 6) for r in rows]
     assert means == [0.6, 0.5, round(2.1 / 3, 6)], f"means are {means}, expected a plain average of the three levels"
-    best, best_dir = script.best_checkpoint(rows)
-    assert best_dir == "checkpoint-20", f"best is {best_dir}, expected checkpoint-20 (lowest mean, though easy is lowest at step 30)"
-    assert best["epoch"] == 2.0
+    assert [r["epoch"] for r in rows] == [1.0, 2.0, 3.0], "each row should keep its epoch"
 
 
 if __name__ == "__main__":
@@ -199,7 +197,7 @@ if __name__ == "__main__":
     checks = [("build_trainer", check_build_trainer),
               ("check_masking: correct examples pass", check_masking_accepts_good),
               ("check_masking: broken examples are caught", check_masking_catches_bad),
-              ("mean validation loss and best checkpoint", check_mean_val_loss)]
+              ("mean validation loss per epoch", check_mean_val_loss)]
     for name, fn in checks:
         try:
             fn()

@@ -24,15 +24,18 @@ def to_prompt_completion(df):
 def load_sft_splits(sft_dir, bin_name):
     """Train data for one bin, and validation data for every bin.
 
-    Returns (train, evals): `train` is the bin's {bin}_train.parquet as a Dataset;
-    `evals` maps each bin to its {bin}_val.parquet, so one run reports a validation
-    loss on easy, medium and hard alike.
+    Returns (train, evals): `train` is the rows of the bin's {bin}_train.parquet labeled
+    split == "train"; `evals` maps each bin to the rows of its {bin}_val.parquet labeled
+    split == "val", so one run reports a validation loss on easy, medium and hard alike.
+    Rows labeled "leftover" (solved problems trimmed to equalize the bins) are skipped.
     """
     if bin_name not in BINS:
         raise ValueError(f"bin must be one of {BINS}, got {bin_name!r}")
-    train = to_prompt_completion(pd.read_parquet(os.path.join(sft_dir, f"{bin_name}_train.parquet")))
-    evals = {
-        b: to_prompt_completion(pd.read_parquet(os.path.join(sft_dir, f"{b}_val.parquet")))
-        for b in BINS
-    }
+
+    def rows(path, split):
+        df = pd.read_parquet(path)
+        return to_prompt_completion(df[df["split"] == split])
+
+    train = rows(os.path.join(sft_dir, f"{bin_name}_train.parquet"), "train")
+    evals = {b: rows(os.path.join(sft_dir, f"{b}_val.parquet"), "val") for b in BINS}
     return train, evals

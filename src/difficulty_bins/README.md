@@ -31,7 +31,15 @@ Results are saved in chunks, so a rerun skips finished work, and a larger `--n` 
 
 `split` is `test`, `val`, `train` or `leftover` for easy, medium and hard, and `never` for never-solved problems.
 
-Share `problems.parquet` and `settings.json` through the private Hugging Face data repo, so both of us use the same locked splits. Re-upload after the 2026-11-11 rebuild.
+**Shared on Hugging Face** as the public dataset `yuqing-wu/sodl-difficulty-bins`, so both of us use the same locked splits. `dataset_card.md` in this folder is its README (file structure, columns, splits, how it was made). Upload the data, then the card:
+
+```bash
+hf upload yuqing-wu/sodl-difficulty-bins output/difficulty_bins_base_model . --repo-type dataset --exclude "responses/*" --exclude ".DS_Store"
+```
+
+```bash
+hf upload yuqing-wu/sodl-difficulty-bins src/difficulty_bins/dataset_card.md README.md --repo-type dataset
+```
 
 ## Results (full run, locked 2026-11-11)
 
