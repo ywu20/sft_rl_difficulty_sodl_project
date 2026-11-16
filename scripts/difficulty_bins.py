@@ -16,6 +16,13 @@ Outputs in OUT_DIR:
 Run (from the project folder):
     python scripts/difficulty_bins.py --n 200  --out-dir OUT   # test run (T4 is fine)
     python scripts/difficulty_bins.py --n 8700 --n-train-per-bin N_TRAIN --out-dir OUT   # real run (A100)
+
+Scoring other problems with another model (e.g. an SFT checkpoint, before RL):
+    python scripts/difficulty_bins.py --model output/sft/hard/final --temperature 1.0 --top-p 1.0 \
+        --skip 8500 --n 10000 --no-splits --out-dir output/rescore_sft_hard
+    --skip 8500   leaves out the 8,500 problems scored in step 1 (same shuffled order)
+    --no-splits   stops after counting correct tries: problems.parquet gets n_correct,
+                  mean_tokens and frac_truncated, but no bin or split
 """
 
 import argparse
@@ -42,6 +49,17 @@ from src.prompt import STOP_STRINGS, build_prompt  # noqa: E402
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=200, help="number of problems")
+    ap.add_argument(
+        "--skip",
+        type=int,
+        default=0,
+        help="leave out the first SKIP problems of the shuffled order (8500 = those scored in step 1)",
+    )
+    ap.add_argument(
+        "--no-splits",
+        action="store_true",
+        help="only score: write n_correct per problem, without bins or test/val/train splits",
+    )
     ap.add_argument("--k", type=int, default=10, help="tries per problem")
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--model", default="Qwen/Qwen3-1.7B-Base")
@@ -92,6 +110,10 @@ def main():
         "max_tokens": args.max_tokens,
         "seed": args.seed,
     }
+    # Chunks hold problems by position, so a folder's chunks only fit one --skip.
+    # Recorded only when used, so folders from before --skip existed still match.
+    if args.skip:
+        settings["skip"] = args.skip
     settings_path = os.path.join(args.out_dir, "settings.json")
     if os.path.exists(settings_path):
         with open(settings_path) as f:
@@ -105,7 +127,7 @@ def main():
             json.dump(settings, f, indent=2)
 
     # 1. Problems
-    problems = load_problems(args.n, args.seed)
+    problems = load_problems(args.n, args.seed, skip=args.skip)
     problems.to_parquet(os.path.join(args.out_dir, "problems_raw.parquet"), index=False)
     print(f"{len(problems)} problems loaded")
 
@@ -175,6 +197,31 @@ def main():
         .reset_index()
     )
     problems = problems.merge(per_problem, on="id")
+
+    if args.no_splits:
+        # Scores only: buckets are made later from n_correct, for the step that needs them.
+        problems.to_parquet(os.path.join(args.out_dir, "problems.parquet"), index=False)
+        problems.to_csv(os.path.join(args.out_dir, "problems.csv"), index=False)
+        summary = {
+            "n_problems": len(problems),
+            "k": args.k,
+            "accuracy_overall": round(float(responses["correct"].mean()), 4),
+            "frac_truncated": round(float(responses["truncated"].mean()), 4),
+            "n_correct_histogram": {
+                int(k): int(v)
+                for k, v in problems["n_correct"].value_counts().sort_index().items()
+            },
+        }
+        with open(os.path.join(args.out_dir, "summary.json"), "w") as f:
+            json.dump(summary, f, indent=2)
+        print(
+            f"\n{len(problems)} problems, {len(responses)} tries, accuracy {summary['accuracy_overall']}, "
+            f"cut off at max length {summary['frac_truncated']:.1%}"
+        )
+        print("\nProblems by number correct:")
+        print(problems["n_correct"].value_counts().sort_index().to_string())
+        return
+
     problems["bin"] = problems["n_correct"].apply(assign_bin)
 
     # 5. Splits

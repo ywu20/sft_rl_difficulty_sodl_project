@@ -21,7 +21,7 @@ def assign_bin(c):
         return "easy"
 
 
-def load_problems(n, seed=0):
+def load_problems(n, seed=0, skip=0):
     """Return `n` randomly chosen DeepScaleR problems as columns id, problem, answer.
 
     `id` is "dsr_" plus the row number in the original dataset, assigned before
@@ -31,6 +31,10 @@ def load_problems(n, seed=0):
 
     With a fixed seed the first rows don't depend on `n`, so load_problems(3000)
     starts with the same problems as load_problems(200).
+
+    `skip` leaves out the first `skip` problems of that same shuffled order, so
+    load_problems(1000, skip=8500) gives the 1,000 problems right after the 8,500
+    of load_problems(8500), with none in common.
     """
     from datasets import load_dataset
 
@@ -48,7 +52,7 @@ def load_problems(n, seed=0):
 
     df = df.drop_duplicates(subset="problem", keep="first")
     perm = rng.permutation(len(df))
-    df = df.iloc[perm[:n]]
+    df = df.iloc[perm[skip : skip + n]]
     df = df[["id", "problem", "answer"]].reset_index(drop=True)
     return df
 

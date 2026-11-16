@@ -48,6 +48,7 @@ def check_load_problems():
         df_again = difficulty_bins.load_problems(10, seed=0)
         df_big = difficulty_bins.load_problems(20, seed=0)
         df_all = difficulty_bins.load_problems(1000, seed=0)
+        df_next = difficulty_bins.load_problems(10, seed=0, skip=10)
     finally:
         if real is not None:
             sys.modules["datasets"] = real
@@ -60,6 +61,9 @@ def check_load_problems():
     assert list(df.index) == list(range(10)), "index should be 0..n-1"
     assert df.equals(df_again), "same seed should give the same problems"
     assert df_big.head(10).equals(df), "load_problems(20) should start with the same 10 problems as load_problems(10)"
+    assert df_next.equals(df_big.tail(10).reset_index(drop=True)), \
+        "load_problems(10, skip=10) should be problems 11-20 of the same order, i.e. load_problems(20) minus the first 10"
+    assert not set(df_next["id"]) & set(df["id"]), "skip should leave out the first problems: no overlap"
     assert len(df_all) == 37, f"there are 37 usable problems in the fake data (3 should be dropped), got {len(df_all)}"
     ids = set(df_all["id"])
     assert "dsr_00000" in ids and "dsr_00002" in ids, "ids should be dsr_ + original row number, 5 digits (row 2 -> dsr_00002)"
