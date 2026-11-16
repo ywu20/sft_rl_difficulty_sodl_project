@@ -13,5 +13,5 @@ singularity exec --nv --bind /scratch /share/apps/images/cuda13.0.1-cudnn9.13.0-
   source .venv/bin/activate
   export HF_HOME=/scratch/yw6974/hf_cache
   export CUDA_HOME=/usr/local/cuda
-  python -u scripts/sft.py --bin $BIN
+  python -u scripts/sft.py --bin $BIN --batch-size 2 --grad-accum 8
 "
