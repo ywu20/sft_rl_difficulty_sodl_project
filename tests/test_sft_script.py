@@ -51,16 +51,17 @@ sys.modules["trl"] = types.SimpleNamespace(SFTConfig=FakeSFTConfig, SFTTrainer=F
 # --- a fake tokenizer and prepared examples, for check_masking ----------------------
 
 TOKENS = ["<|im_start|>", "user\n", "What is 2+2?", "<|im_end|>", "\n", "assistant\n",
-          "2+2=4, so ", "\\boxed{4}", "<|im_end|>"]
+          "2+2=4, so ", "\\boxed{4}", "<|endoftext|>"]
 VOCAB = {t: i for i, t in enumerate(dict.fromkeys(TOKENS))}
 IDS = [VOCAB[t] for t in TOKENS]
 N_PROMPT = 6  # the first 6 tokens are the prompt; the last 3 the teacher's answer
-IM_END = VOCAB["<|im_end|>"]
+STOP = VOCAB["<|endoftext|>"]
 
 
 class FakeTokenizer:
-    eos_token = "<|im_end|>"
-    eos_token_id = IM_END
+    eos_token = "<|endoftext|>"
+    eos_token_id = STOP
+    pad_token_id = STOP  # as in Qwen: padding and stop share an id
 
     def decode(self, ids, **kwargs):
         id_to_token = {i: t for t, i in VOCAB.items()}
@@ -70,11 +71,34 @@ class FakeTokenizer:
         return VOCAB[token]
 
 
-def _fake_trainer(example, max_length=5120):
+def _collate(examples, mask_pad_ids=False):
+    """Pad to the longest example, as a data collator does; labels -100 on padding.
+
+    mask_pad_ids=True mimics the bug check_masking must catch: a collator that also
+    masks every token equal to the padding id, which here is the stop token.
+    """
+    width = max(len(e["input_ids"]) for e in examples)
+    labels = []
+    for e in examples:
+        ids = list(e["input_ids"])
+        if "labels" in e:
+            lab = list(e["labels"])
+        else:
+            lab = [t if m else -100 for t, m in zip(ids, e["completion_mask"])]
+        if mask_pad_ids:
+            lab = [-100 if t == STOP else x for t, x in zip(ids, lab)]
+        labels.append(lab + [-100] * (width - len(lab)))
+    return {"input_ids": [list(e["input_ids"]) + [STOP] * (width - len(e["input_ids"])) for e in examples],
+            "labels": labels}
+
+
+def _fake_trainer(example, max_length=5120, mask_pad_ids=False):
+    shorter = {k: (v[:3] + v[-3:]) for k, v in example.items()}  # a second, shorter example
     return types.SimpleNamespace(
-        train_dataset=[example],
+        train_dataset=[example, shorter],
         processing_class=FakeTokenizer(),
         args=types.SimpleNamespace(max_length=max_length),
+        data_collator=lambda batch: _collate(batch, mask_pad_ids),
     )
 
 
@@ -124,12 +148,14 @@ def check_build_trainer():
         assert k.get(field) == value, f"SFTConfig {field} is {k.get(field)!r}, expected {value!r}: {why}"
 
     want("output_dir", "output/sft/medium", "save into run_dir")
+    assert args.out_dir == "output/sft_v2", f"default --out-dir is {args.out_dir!r}, expected output/sft_v2 (output/sft held the first runs)"
     want("max_length", 5120, "the default 1,024 cuts answers")
-    want("eos_token", "<|im_end|>", "the model must learn to stop")
+    want("eos_token", "<|endoftext|>", "the model must learn to stop, with a token the base model knows")
     want("completion_only_loss", True, "loss on the teacher's answer only, set explicitly")
     dtype = (k.get("model_init_kwargs") or {}).get("dtype")
-    assert "bfloat16" in str(dtype), f"model_init_kwargs dtype is {dtype!r}, expected bfloat16 (TRL loads float32 otherwise)"
-    want("bf16", True, "train in bf16")
+    assert dtype is None or "float32" in str(dtype), \
+        f"model_init_kwargs dtype is {dtype!r}: weights must stay float32 (bf16 weights round small updates away)"
+    want("bf16", True, "bf16 compute on float32 weights")
     want("learning_rate", args.lr, "from args")
     want("lr_scheduler_type", "cosine", "cosine schedule")
     warmup = k.get("warmup_steps", k.get("warmup_ratio"))
@@ -140,13 +166,13 @@ def check_build_trainer():
     want("per_device_eval_batch_size", args.batch_size, "from args")
     want("gradient_accumulation_steps", args.grad_accum, "from args")
     want("eval_strategy", "steps", "validation loss every eval_steps")
-    want("eval_steps", 20, "validation every 20 steps")
+    want("eval_steps", 30, "validation every 30 steps")
     want("save_strategy", "steps", "a checkpoint every save_steps")
-    want("save_steps", 20, "a checkpoint every 20 steps")
+    want("save_steps", 30, "a checkpoint every 30 steps")
     want("save_only_model", True, "no optimizer state in checkpoints")
     want("report_to", args.report_to, "from args")
     want("seed", args.seed, "from args")
-    assert trainer.model == args.model, f"model is {trainer.model!r}, expected the name {args.model!r} so TRL loads it with your dtype"
+    assert trainer.model == args.model, f"model is {trainer.model!r}, expected the name {args.model!r} so TRL loads it in float32"
     assert trainer.train_dataset is train, "train_dataset should be train"
     assert trainer.eval_dataset is evals, "eval_dataset should be the evals dict (per-bin validation loss)"
 
@@ -165,7 +191,11 @@ def check_masking_catches_bad():
     loss_on_prompt = [False, False, True, False, False, False, True, True, True]
     _expect_assertion(_fake_trainer(_with_labels(loss_on_prompt)), "loss on part of the prompt")
     no_end = IDS[:-1] + [VOCAB["\\boxed{4}"]]
-    _expect_assertion(_fake_trainer(_with_labels(GOOD, ids=no_end)), "answer not ending with <|im_end|>")
+    _expect_assertion(_fake_trainer(_with_labels(GOOD, ids=no_end)), "answer not ending with the stop token")
+    _expect_assertion(_fake_trainer(_with_labels(GOOD), mask_pad_ids=True),
+                      "collator that masks the stop token because it equals the padding id")
+    _expect_assertion(_fake_trainer(_with_completion_mask(GOOD), mask_pad_ids=True),
+                      "collator masking the stop token (completion_mask form)")
     _expect_assertion(_fake_trainer(_with_labels(GOOD), max_length=len(IDS)), "example as long as max_length (cut off)")
     _expect_assertion(_fake_trainer(_with_completion_mask(loss_on_prompt)), "loss on part of the prompt (completion_mask form)")
 

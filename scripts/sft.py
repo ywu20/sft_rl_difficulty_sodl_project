@@ -6,11 +6,11 @@ only. Each level is trained separately from the base model, with the same settin
     python scripts/sft.py --bin easy      # likewise medium, hard
 
 Before training, check_masking prints one prepared example and checks that the loss
-covers only the answer and ends with <|im_end|>.
+covers only the answer and ends with the stop token <|endoftext|>.
 
-Outputs in --out-dir/{bin} (default output/sft/{bin}):
+Outputs in --out-dir/{bin} (default output/sft_v2/{bin}):
     final/                  the trained model and tokenizer (what evaluation and RL load)
-    checkpoint-*/           per-epoch checkpoints (model only)
+    checkpoint-*/           a checkpoint every 30 steps (model only, float32)
     log_history.json        training and validation losses, per bin
     val_loss.json           validation loss per epoch, per bin and averaged over the
                             three bins
@@ -25,6 +25,13 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from src.sft.sft import BINS, load_sft_splits  # noqa: E402
 
+# The token that ends every answer. Not <|im_end|>: in Qwen3-1.7B-Base its embedding
+# is barely trained (norm 0.375 vs a median 1.62, next to rare Thai tokens), and the
+# first SFT runs never learned to produce it, so the models kept writing after the
+# answer. <|endoftext|> ends every document in pretraining and is the base model's
+# own stop token, so the model already knows how to produce it.
+STOP_TOKEN = "<|endoftext|>"
+
 
 def parse_args():
     ap = argparse.ArgumentParser()
@@ -34,7 +41,11 @@ def parse_args():
     ap.add_argument(
         "--sft-dir", default="output/sft_data", help="step 2's output folder"
     )
-    ap.add_argument("--out-dir", default="output/sft")
+    ap.add_argument(
+        "--out-dir",
+        default="output/sft_v2",
+        help="output/sft held the first runs (stop token <|im_end|>, pure bf16)",
+    )
     ap.add_argument("--model", default="Qwen/Qwen3-1.7B-Base")
     # Starting points from s1 (Muennighoff et al., 2025), the closest recipe: ~1k
     # distilled math traces, full fine-tune. Tune the learning rate on medium first.
@@ -67,14 +78,15 @@ def build_trainer(args, train, evals, run_dir):
 
     Settings beyond the command-line flags:
       - max_length = args.max_length: TRL's default (1,024) would cut long answers.
-      - eos_token = "<|im_end|>": TRL appends it to every completion, so the model
-        learns to stop. It ends an assistant turn in Qwen's chat format and is the
-        first stop string at generation.
-      - The model is loaded in bfloat16 (model_init_kwargs); TRL would otherwise
-        load float32.
+      - eos_token = STOP_TOKEN (<|endoftext|>): TRL appends it to every completion,
+        so the model learns to stop. It is also in the stop strings at generation.
+      - float32 weights with bf16 compute: the model loads in float32 (TRL's default)
+        and bf16=True runs the math in bf16. With weights stored in bf16, an update
+        smaller than about 1/256 of a weight is rounded away at every step; the first
+        runs lost most updates this way, including those to the stop token.
       - Cosine learning-rate schedule with warmup.
-      - Evaluation and checkpoints once per epoch. Checkpoints hold the model only,
-        no optimizer state: about 3.4 GB instead of 10 GB.
+      - Evaluation and checkpoints every 30 steps. Checkpoints hold the model only,
+        no optimizer state, in float32: about 6.9 GB each.
       - completion_only_loss=True: TRL's default for prompt-completion data, set
         explicitly so it's visible.
 
@@ -88,10 +100,9 @@ def build_trainer(args, train, evals, run_dir):
         output_dir=run_dir,
         # what the model sees
         max_length=args.max_length,  # TRL's default (1,024) would cut answers
-        eos_token="<|im_end|>",  # appended to every completion: the model learns to stop
+        eos_token=STOP_TOKEN,  # appended to every completion: the model learns to stop
         completion_only_loss=True,  # loss on the teacher's answer only
-        # precision
-        model_init_kwargs={"dtype": "bfloat16"},  # TRL loads float32 otherwise
+        # precision: float32 weights (TRL's default load), bf16 compute
         bf16=True,
         # optimizer (s1 recipe)
         learning_rate=args.lr,
@@ -104,16 +115,16 @@ def build_trainer(args, train, evals, run_dir):
         gradient_accumulation_steps=args.grad_accum,
         # evaluate, save, log
         eval_strategy="steps",  # validation loss on every bin...
-        eval_steps=20,  # ...every 20 steps (60 steps = 1 epoch)
+        eval_steps=30,  # ...every 30 steps (60 steps = 1 epoch)
         save_strategy="steps",  # a checkpoint at the same steps
-        save_steps=20,
-        save_only_model=True,  # no optimizer state: 3.4 GB per checkpoint, not ~10
+        save_steps=30,
+        save_only_model=True,  # no optimizer state: 6.9 GB per checkpoint (float32)
         logging_steps=5,
         report_to=args.report_to,
         seed=args.seed,
     )
     return SFTTrainer(
-        model=args.model,  # a name, so TRL loads it with model_init_kwargs
+        model=args.model,  # a name: TRL loads it in float32
         args=config,
         train_dataset=train,
         eval_dataset=evals,  # a dict: eval_easy_loss, eval_medium_loss, eval_hard_loss
@@ -126,8 +137,12 @@ def check_masking(trainer):
     Runs before training. Prints the decoded tokens outside the loss (the prompt) and
     the end of those inside it (the teacher's answer), then checks that:
       a. the loss tokens form one block at the end: prompt first, then answer;
-      b. the last loss token is <|im_end|>, so the model learns to stop;
-      c. the example is shorter than max_length, so nothing was cut off.
+      b. the last loss token is the stop token, so the model learns to stop;
+      c. the example is shorter than max_length, so nothing was cut off;
+      d. after the trainer's data collator batches two examples (so one is padded),
+         each still ends its loss on the stop token. Qwen's padding token is also
+         <|endoftext|>, and a collator that masks every padding id would silently
+         drop the stop token from the loss.
 
     TRL marks loss tokens in one of two ways, depending on its version: "labels"
     (-100 where a token doesn't count) or "completion_mask" (0 or 1). Both work.
@@ -168,9 +183,9 @@ def check_masking(trainer):
     )
     assert not any(in_loss[:first]), "loss on prompt tokens"
     # 5b. The model learns to stop.
-    im_end = tok.convert_tokens_to_ids("<|im_end|>")
-    assert answer_ids[-1] == im_end, (
-        f"the answer ends with token {answer_ids[-1]}, not <|im_end|> ({im_end}): "
+    stop = tok.convert_tokens_to_ids(STOP_TOKEN)
+    assert answer_ids[-1] == stop, (
+        f"the answer ends with token {answer_ids[-1]}, not {STOP_TOKEN} ({stop}): "
         "the model would not learn to stop (check eos_token in SFTConfig)"
     )
     # 5c. Nothing cut off.
@@ -178,6 +193,16 @@ def check_masking(trainer):
         f"example is {len(ids)} tokens, max_length is {trainer.args.max_length}: "
         "it was probably truncated"
     )
+    # 5d. The stop token survives batching (two examples, so one gets padded).
+    batch = trainer.data_collator([trainer.train_dataset[i] for i in range(2)])
+    assert "labels" in batch, f"the collated batch has no labels (keys: {list(batch.keys())})"
+    for row in batch["labels"]:
+        kept = [int(x) for x in row if int(x) != -100]
+        assert kept and kept[-1] == stop, (
+            f"after collation the loss ends on token {kept[-1] if kept else None}, not "
+            f"{STOP_TOKEN} ({stop}): the collator masks the stop token, probably because "
+            "it is also the padding token"
+        )
     print("masking OK")
 
 
@@ -230,12 +255,12 @@ def main():
         json.dump(trainer.state.log_history, f, indent=2)
     print(f"saved {final_dir}")
 
-    # Validation loss per epoch: each level and their mean. final/ is the model used.
+    # Validation loss per evaluation: each level and their mean. final/ is the model used.
     rows = mean_val_loss(trainer.state.log_history)
     if rows:
         with open(os.path.join(run_dir, "val_loss.json"), "w") as f:
             json.dump({"per_eval": rows}, f, indent=2)
-        print("\nvalidation loss per epoch (mean = plain average of the three levels):")
+        print("\nvalidation loss per evaluation (mean = plain average of the three levels):")
         for r in rows:
             print(
                 f"  epoch {r['epoch']:.2f}  step {r['step']:>5}  "
