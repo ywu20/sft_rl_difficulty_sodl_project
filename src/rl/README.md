@@ -2,7 +2,7 @@
 
 Step 4: GRPO on problems of different difficulty, starting from each SFT model.
 
-**Status:** code done for the pilot. Tests pass (`tests/test_rl.py`), and a CPU dry run with real TRL 1.17.1 on a tiny Qwen3 model ran end to end, including stopping at a time limit and resuming. Not yet run on a GPU: vLLM, 8-bit AdamW and memory are first checked at the start of the pilot's first job. Next: the pilot (SFT-medium, bin 1-2).
+**Status:** the 1e-6 pilot ran to step 66 (2026-11-23) and showed that 1e-6 is too slow for a short run (see "Learning-rate pilot" below). Final runs use 3e-6 and 150 steps; SFT-medium × 1-2 at 3e-6 comes first and counts as the final run for that cell. Tests pass (`tests/test_rl.py`).
 
 ## Files
 
@@ -18,32 +18,43 @@ Step 4: GRPO on problems of different difficulty, starting from each SFT model.
 | `notebooks/rl/pilot_curves.ipynb` | check-in plots: training log and validation curve, with a "flat since step N" check |
 | `tests/test_rl.py` | tests without a GPU, TRL or internet |
 
-## Running the pilot
+## Running a run
 
-Once, on the cluster: `pip install bitsandbytes` in the project environment (8-bit AdamW), then `pip check`. TRL should be 1.17.x, the version the code was checked against. Then, on a login node, `bash scripts/rl_fetch.sh medium` downloads the inputs.
+Once, on the cluster: `pip install bitsandbytes` in the project environment (8-bit AdamW), then `pip check`. TRL should be 1.17.x, the version the code was checked against. Then, on a login node, `bash scripts/rl_fetch.sh medium` (and `hard`) downloads the inputs.
 
-1. **The whole pilot** (about 4 training jobs of 8 h, each followed by validation):
+`--sft medium|hard` picks the starting SFT model and, with it, its re-scoring, its validation set and the run folder (`output/rl/sft_{sft}_{mix}/`). Defaults: 3e-6, 150 steps. 150 steps at ~13 min per step is about 5 jobs of 8 h.
+
+1. **A whole run** (training jobs back to back, a validation job after each):
    ```bash
-   bash scripts/rl_chain.sh 4 --mix 1-2
+   bash scripts/rl_chain.sh 5 --mix 1-2
    ```
+   ```bash
+   bash scripts/rl_chain.sh 5 --sft hard --mix 1-2
+   ```
+   The other cells: `--mix 3-4` (and `--mix 5-6` after the extra scoring), with or without `--sft hard`.
 2. **First job's log** (`rl_<job id>.log`, within its first ~30 minutes): `settings check OK` and `first-batch check OK`. A failed check stops the job with the reason. After a few rollout steps, `progress.txt` shows minutes per step and peak memory (over ~34 GB: stop and rerun with `--micro-batch 1` in a new `--run-dir`).
 3. **Check-ins** (once or twice a day):
    ```bash
    squeue --me
    ```
    ```bash
-   tail -3 output/rl_pilot/sft_medium_1-2/progress.txt
+   tail -3 output/rl/sft_medium_1-2/progress.txt
    ```
    then run `notebooks/rl/pilot_curves.ipynb`. Stop early (`scancel` the queued jobs) once the 1-2 curve is flat over 3 checkpoints (±0.02 pass@1).
 
+**Cancelled or preempted jobs:** each training job starts once the one before it ends, however it ended, and resumes from the newest complete checkpoint (one with `trainer_state.json`, which the Trainer writes last). A cancelled job loses at most the steps since its last save. To add jobs or restart the chain, rerun `rl_chain.sh` with the same flags. Validation jobs also run after a cancelled job, and skip anything already done.
+
 Any `scripts/rl.py` flag can follow the script name in these commands. A resumed job must use the same flags as the run's first job (checked against `run_settings.json`; only `--stop-after-hours` and `--report-to` may change).
 
-**Outputs** in `output/rl_pilot/{sft model}_{mix}/`: `train.parquet` (the training problems, locked), `run_settings.json`, `checkpoint-*/` (every 20 rollout steps, float32; only the newest keeps `optimizer.pt`), `rollouts/step_*.parquet` (every answer: problem id, answer, reward, length, cut off), `progress.txt` (one line per rollout step), `log_history.json`, `val/` (answers per validated step and `val.json`), `DONE` when finished. TRL counts optimizer updates, 2 per rollout step: `checkpoint-40` is rollout step 20.
+**Outputs** in `output/rl/sft_{sft}_{mix}/`: `train.parquet` (the training problems, locked), `run_settings.json`, `checkpoint-*/` (every 20 rollout steps, float32; only the newest keeps `optimizer.pt`), `rollouts/step_*.parquet` (every answer: problem id, answer, reward, length, cut off), `progress.txt` (one line per rollout step), `log_history.json`, `val/` (answers per validated step and `val.json`), `DONE` when finished. Step 0 (the SFT model before RL) is validated once per SFT model and shared: the first run saves it as `output/rl_val/sft_{sft}_step0.parquet`, and later runs copy it if the model and sampling settings match.
+
+**Validating early:** the chain validates after each 8-hour job. To see a checkpoint sooner, submit a validation job with the run's flags once the checkpoint exists, e.g. `sbatch scripts/rl_validate.sbatch --mix 1-2`. TRL counts optimizer updates, 2 per rollout step: `checkpoint-40` is rollout step 20.
 
 ## Design
 
 - **Starting points:** SFT-medium and SFT-hard (`checkpoint-120`, the end of epoch 2, of each; chosen in the midterm pilot).
-- **Pilot:** SFT-medium on bin 1-2, 1,000 problems. It sets the step count for every run and measures cost, and its results are reported (as the pilot, with its own settings). Its validation curve chose the step count, so reported accuracy comes from test problems, not the validation set.
+- **Learning-rate pilot (1e-6, `output/rl_pilot/sft_medium_1-2/`, steps 0-66, then stopped):** ~13 min per step, 42 GB peak memory. Training reward rose slightly (0.143 for steps 1-40, 0.155 for 46-66), but validation pass@1 on the 1-2 bin didn't move beyond noise (0.119 at step 0; 0.138, 0.130, 0.135 at steps 20, 40, 60; ±0.016), and the other bins stayed flat. Answers grew longer on validation (1-2 cut off at 4,096: 28% → 35%), and entropy rose (0.21 → ~0.26). Clip ratio stayed 0. Published runs at 1e-6 train for hundreds to thousands of steps; our budget allows 100-200. So the final runs use 3e-6, and 150 steps. Report the 1e-6 run as the learning-rate pilot.
+- **SFT-medium × 1-2 at 3e-6 is the first final run.** Check it at steps 20-40 before starting the rest: 1-2 validation rising, the other bins steady (within ~0.03), entropy under ~0.35, cut-off not rising past ~40%. If it's unstable, drop to 2e-6.
 - **RL bins per starting point:** 3, from 1-2, 3-4 and 5-6 (or 5-7 at the top), so 6 runs. Decided after more scoring (below).
 - **Later, if budget allows:** a third branch, SFT on never-solved problems, then the same RL bins.
 
@@ -67,7 +78,7 @@ Any `scripts/rl.py` flag can follow the script name in these commands. A resumed
 - **Bins are "correct out of 10" on the SFT model,** the same scale as the base-model scores. Written as a mix (`--mix`): `1-2` is an equal share of each score, `1:300,2:700` gives exact counts.
 - **Equal shares:** a two-score bin is half one score and half the other (e.g. 500 problems scoring 3 and 500 scoring 4). Each score is drawn on its own with a fixed seed (from problems sorted by id), so changing one score's count never changes another's.
 - **Same size for every bin:** 1,000 training problems (900 if a bin is short). If a bin is short, every bin uses the smallest count.
-- **Per bin:** 1,000 train and 200 test (pass@1 to pass@16, the small-k tier of evaluation), drawn from that SFT model's scores. Final splits are drawn once, after the extra scoring, and exclude the validation problems and the pilot's training problems (`output/rl_pilot/sft_medium_1-2/train.parquet`), so the pilot can be tested on the same SFT-medium test splits as the final runs without leakage. The pilot's training problems are drawn now, from the current 14,000.
+- **Per bin:** 1,000 train and 200 test (pass@1 to pass@16, the small-k tier of evaluation), drawn from that SFT model's scores. Final splits are drawn once, after the extra scoring, and exclude the validation problems and every run's training problems (`output/rl*/*/train.parquet`, including the 1e-6 pilot's), so no test problem was trained on.
 - **Validation set:** 50 problems for every score 1-10, 500 in all, from SFT-medium's scores: every solved difficulty, so the curve shows what training on one bin does to all the others. No never-solved (0) problems, as in SFT's validation. Drawn on first use and saved to `output/rl_val/sft_medium.parquet`; never redrawn, so the pilot and the final SFT-medium runs share it, and later scoring can't change it. SFT-hard gets its own from its own scores.
 
 ## Lining up with evaluation
@@ -88,7 +99,7 @@ All in `build_config` in `scripts/rl.py`. Every run uses the same settings; the 
 | Loss | Dr. GRPO (`loss_type="dr_grpo"`: token sum / (batch × max length)), rewards not scaled by the group's std | Liu et al. (2025); as in the midterm report |
 | KL penalty | none (beta 0), so no reference model in memory | DAPO, Dr. GRPO, Quagmires, Skywork-OR1 |
 | Clip epsilon | 0.2 / 0.28 | DAPO clip-higher |
-| Learning rate | 1e-6, constant (set explicitly; TRL's default decays), no warmup | e3, Dr. GRPO, DAPO |
+| Learning rate | 3e-6, constant (set explicitly; TRL's default decays), no warmup | 1e-6 (e3, Dr. GRPO, DAPO) didn't move validation in 60 steps of the pilot; 3e-6 as in DeepSeek R1-Zero, for a run of 150 steps |
 | Optimizer | AdamW with 8-bit states (`adamw_bnb_8bit`), betas (0.9, 0.999), eps 1e-8, weight decay 0 | Dettmers et al. (2022); wd 0 as in Dr. GRPO, ORZ |
 | Gradient clipping | 1.0 | Dr. GRPO, verl, TRL |
 | Rollouts per problem | 8 | e3, Dr. GRPO, SimpleRL-Zoo |
@@ -99,10 +110,10 @@ All in `build_config` in `scripts/rl.py`. Every run uses the same settings; the 
 | Reward | 1 if `is_correct` (math-verify), else 0; an answer cut off at 4,096 gets 0 even if it has a `\boxed{}` | same check as scoring |
 | Cut-off answers | stay in the loss (`mask_truncated_completions=False`) | dropping them would discard ~30% of 1-2 rollouts and let answers grow |
 | Precision | float32 weights, bf16 compute, gradient checkpointing | see below |
-| Steps | 200 rollout steps (400 TRL steps), then set by the pilot | our budget |
+| Steps | 150 rollout steps (300 TRL steps) | our budget and deadline, not the literature |
 | Seed | 0 | |
 
-**Why float32 weights with 8-bit AdamW:** at learning rate 1e-6 an update is about 1/20,000 of a weight, far below bf16's resolution (~1/256), so bf16 weights would round every update away (the problem the first SFT runs had, but worse). Float32 weights plus full float32 AdamW take ~28 GB before activations, too tight next to vLLM on a 40 GB A100; 8-bit optimizer states cut that to ~17 GB while the weights and the applied updates stay float32. Fallback if needed: `--optim adamw_torch` (full float32 AdamW) with `--micro-batch 1`.
+**Why float32 weights with 8-bit AdamW:** at learning rate 3e-6 an update is about 1/7,000 of a weight (1/20,000 at 1e-6), far below bf16's resolution (~1/256), so bf16 weights would round every update away (the problem the first SFT runs had, but worse). Float32 weights plus full float32 AdamW take ~28 GB before activations, too tight next to vLLM on a 40 GB A100; 8-bit optimizer states cut that to ~17 GB while the weights and the applied updates stay float32. Fallback if needed: `--optim adamw_torch` (full float32 AdamW) with `--micro-batch 1`.
 
 **vLLM on the same GPU** (`vllm_mode="colocate"`, up to 50% of GPU memory): it sleeps while the model trains, freeing its memory, and wakes for the next rollout. TRL's default importance-sampling correction for the vLLM-vs-training mismatch stays on.
 

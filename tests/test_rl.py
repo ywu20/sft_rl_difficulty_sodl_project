@@ -128,12 +128,14 @@ def check_reward():
 
 def check_prune_checkpoints():
     with tempfile.TemporaryDirectory() as run:
-        def make(step, opt=True):
+        def make(step, opt=True, complete=True):
             d = os.path.join(run, f"checkpoint-{step}")
             os.makedirs(d)
             open(os.path.join(d, "model.safetensors"), "w").close()
             if opt:
                 open(os.path.join(d, "optimizer.pt"), "w").close()
+            if complete:
+                open(os.path.join(d, "trainer_state.json"), "w").close()
         make(40)
         make(58)  # saved early because a job hit its time limit
         make(80)
@@ -147,13 +149,27 @@ def check_prune_checkpoints():
         make(98)
         rl.prune_checkpoints(run, save_steps=40)
         assert rl.latest_resumable(run).endswith("checkpoint-98")
+        # a job killed while saving: optimizer.pt written, trainer_state.json (written last) not.
+        # Pruning only runs after a save completes, so checkpoint-98 still has its optimizer state.
+        make(120, complete=False)
+        assert rl.latest_resumable(run).endswith("checkpoint-98"), "resumed from a half-written checkpoint"
 
 
 def check_script_flags():
     train = _load_script("rl")
     a = train.parse_args(["--mix", "1-2", "--tokenizer", "tok"])
-    assert a.run_dir == os.path.join("output", "rl_pilot", "sft_medium_1-2")
-    assert (a.steps, a.problems_per_step, a.rollouts, a.updates_per_step, a.lr) == (200, 64, 8, 2, 1e-6)
+    assert a.run_dir == os.path.join("output", "rl", "sft_medium_1-2")
+    assert (a.start_model, a.rescore_dir, a.val_file) == (
+        "output/sft_v2/medium/checkpoint-120", "output/rescore_sft_medium", "output/rl_val/sft_medium.parquet")
+    assert (a.steps, a.problems_per_step, a.rollouts, a.updates_per_step, a.lr) == (150, 64, 8, 2, 3e-6)
+    # --sft hard switches every SFT-specific path, so a hard run can't pick up medium's files
+    h = train.parse_args(["--sft", "hard", "--mix", "3-4", "--tokenizer", "tok"])
+    assert (h.start_model, h.rescore_dir, h.val_file, h.run_dir) == (
+        "output/sft_v2/hard/checkpoint-120", "output/rescore_sft_hard", "output/rl_val/sft_hard.parquet",
+        os.path.join("output", "rl", "sft_hard_3-4"))
+    # an explicit path still wins
+    e = train.parse_args(["--sft", "hard", "--mix", "1-2", "--tokenizer", "tok", "--val-file", "v.parquet"])
+    assert e.val_file == "v.parquet" and e.rescore_dir == "output/rescore_sft_hard"
     try:
         train.parse_args(["--mix", "1-2", "--tokenizer", "tok", "--micro-batch", "3"])
     except SystemExit:
@@ -204,6 +220,24 @@ def check_validate_pending_and_summary():
         assert out[(0, "3-6")]["pass_at_1"] == 1.0 and out[(0, "all")]["problems"] == 3
 
 
+def check_share_step0():
+    val = _load_script("rl_validate")
+    key = {"start_model": "m", "k": 8, "temperature": 0.6, "top_p": 0.95, "max_tokens": 4096, "seed": 0}
+    with tempfile.TemporaryDirectory() as d:
+        vf = os.path.join(d, "sft_medium.parquet")
+        run1, run2, run3 = (os.path.join(d, r) for r in ("run1", "run2", "run3"))
+        for r in (run1, run2, run3):
+            os.makedirs(os.path.join(r, "val"))
+        assert val.share_step0(run1, vf, key) is None, "nothing to share yet"
+        pd.DataFrame({"step": [0], "correct": [True]}).to_parquet(os.path.join(run1, "val", "step_00000.parquet"))
+        assert "saved" in val.share_step0(run1, vf, key)
+        assert "copied" in val.share_step0(run2, vf, key)
+        assert os.path.exists(os.path.join(run2, "val", "step_00000.parquet"))
+        other = dict(key, temperature=1.0)
+        assert "not copied" in val.share_step0(run3, vf, other), "different settings must not reuse step 0"
+        assert not os.path.exists(os.path.join(run3, "val", "step_00000.parquet"))
+
+
 def check_first_batch_stop_token():
     """check_first_batch passes when the stop token is the last loss token, and fails when it's masked out."""
     import types
@@ -252,6 +286,7 @@ if __name__ == "__main__":
         ("reward", check_reward),
         ("prune_checkpoints", check_prune_checkpoints),
         ("script_flags", check_script_flags),
+        ("share_step0", check_share_step0),
         ("settings_locked", check_settings_locked),
         ("validate_pending_and_summary", check_validate_pending_and_summary),
         ("first_batch_stop_token", check_first_batch_stop_token),

@@ -4,10 +4,11 @@
 #     bash scripts/rl_chain.sh 4 --mix 1-2
 # Run it from the project folder on a login node (/scratch/yw6974/sft_rl_difficulty_sodl_project).
 #
-# Each training job starts only if the one before it finished without an error (afterok); a job
-# that hits its time limit saves first and exits cleanly, so the next one resumes. If a job fails,
-# the rest of the chain is cancelled by Slurm (kill-on-invalid-dep): read its log, fix, rerun this.
-# A finished run writes DONE, so extra queued jobs exit at once.
+# Each training job starts once the one before it has ended, however it ended (afterany): finished
+# its 7.5 h, cancelled, preempted or crashed. It resumes from the newest complete checkpoint, so a
+# cancelled job loses at most the steps since its last save. A bug would make every later job fail
+# within minutes: check the first job's log, and scancel the rest if it failed.
+# A finished run writes DONE, so extra queued jobs exit at once. To add jobs, rerun this.
 
 set -euo pipefail
 
@@ -31,7 +32,7 @@ for ((i = 1; i <= n; i++)); do
     if [[ -z "$prev" ]]; then
         train=$(submit scripts/rl.sbatch "$@")
     else
-        train=$(submit --dependency=afterok:"$prev" scripts/rl.sbatch "$@")
+        train=$(submit --dependency=afterany:"$prev" scripts/rl.sbatch "$@")
     fi
     val=$(submit --dependency=afterany:"$train" scripts/rl_validate.sbatch "$@")
     echo "training job $i: $train, then validation: $val"

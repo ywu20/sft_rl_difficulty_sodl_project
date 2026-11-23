@@ -4,8 +4,8 @@ TRL's GRPOTrainer with vLLM on the same GPU (colocate mode). One rollout step = 
 answers = 512 answers, then 2 optimizer updates of 256 answers each. TRL counts optimizer updates,
 so 200 rollout steps = 400 TRL steps, and checkpoint-40 is rollout step 20.
 
-    # the pilot: SFT-medium, problems scoring 1-2
-    python scripts/rl.py --mix 1-2
+    python scripts/rl.py --mix 1-2                 # SFT-medium, problems scoring 1-2
+    python scripts/rl.py --sft hard --mix 3-4      # SFT-hard, problems scoring 3-4
 
 Resuming: rerun the same command. It continues from the newest checkpoint that has optimizer state.
 Each job saves and stops by itself before --stop-after-hours, so a chain of 8-hour jobs runs the
@@ -52,24 +52,28 @@ RUNTIME_FLAGS = {"stop_after_hours", "report_to"}
 def parse_args(argv=None):
     ap = argparse.ArgumentParser()
     # what to train
+    ap.add_argument("--sft", default="medium", choices=["medium", "hard"],
+                    help="the SFT model to start from; sets the four paths below unless they are given")
     ap.add_argument("--mix", required=True, help='score mix of the bin: "1-2" (equal shares) or "1:300,2:700"')
     ap.add_argument("--n-train", type=int, default=1000, help="training problems")
-    ap.add_argument("--start-model", default="output/sft_v2/medium/checkpoint-120")
+    ap.add_argument("--start-model", default=None, help="default: output/sft_v2/{sft}/checkpoint-120")
     ap.add_argument("--tokenizer", default=None,
-                    help="default: --start-model if it has tokenizer files, else output/sft_v2/medium/final")
-    ap.add_argument("--rescore-dir", default="output/rescore_sft_medium",
-                    help="that SFT model's re-scoring (problems.parquet with n_correct)")
-    ap.add_argument("--val-file", default="output/rl_val/sft_medium.parquet",
-                    help="validation problems; made on first use (50 per score, scores 1-10), then locked")
-    ap.add_argument("--run-dir", default=None, help="default: output/rl_pilot/{rescore name}_{mix}")
+                    help="default: --start-model if it has tokenizer files, else output/sft_v2/{sft}/final")
+    ap.add_argument("--rescore-dir", default=None,
+                    help="that SFT model's re-scoring (problems.parquet with n_correct); default: output/rescore_sft_{sft}")
+    ap.add_argument("--val-file", default=None,
+                    help="validation problems, made on first use (50 per score, scores 1-10), then locked; "
+                         "default: output/rl_val/sft_{sft}.parquet")
+    ap.add_argument("--run-dir", default=None, help="default: output/rl/sft_{sft}_{mix}")
     # GRPO (see src/rl/README.md for sources)
-    ap.add_argument("--steps", type=int, default=200, help="rollout steps")
+    ap.add_argument("--steps", type=int, default=150, help="rollout steps")
     ap.add_argument("--problems-per-step", type=int, default=64)
     ap.add_argument("--rollouts", type=int, default=8, help="answers per problem")
     ap.add_argument("--updates-per-step", type=int, default=2, help="optimizer updates per rollout step")
     ap.add_argument("--micro-batch", type=int, default=2,
                     help="answers per forward/backward pass; memory only, the math doesn't change")
-    ap.add_argument("--lr", type=float, default=1e-6)
+    ap.add_argument("--lr", type=float, default=3e-6,
+                    help="3e-6: the 1e-6 pilot didn't move validation in 60 steps (src/rl/README.md)")
     ap.add_argument("--optim", default="adamw_bnb_8bit", choices=["adamw_bnb_8bit", "adamw_torch"],
                     help="8-bit AdamW states (float32 weights either way); adamw_torch = full float32 AdamW")
     ap.add_argument("--max-tokens", type=int, default=4096, help="answer length cap")
@@ -82,12 +86,18 @@ def parse_args(argv=None):
     ap.add_argument("--report-to", default="none", help='"wandb" to log to Weights & Biases')
     args = ap.parse_args(argv)
 
+    sft = args.sft
+    if args.start_model is None:
+        args.start_model = f"output/sft_v2/{sft}/checkpoint-120"
+    if args.rescore_dir is None:
+        args.rescore_dir = f"output/rescore_sft_{sft}"
+    if args.val_file is None:
+        args.val_file = f"output/rl_val/sft_{sft}.parquet"
     if args.run_dir is None:
-        name = os.path.basename(os.path.normpath(args.rescore_dir)).removeprefix("rescore_")
-        args.run_dir = os.path.join("output", "rl_pilot", f"{name}_{args.mix}")
+        args.run_dir = os.path.join("output", "rl", f"sft_{sft}_{args.mix}")
     if args.tokenizer is None:
         has_tok = os.path.exists(os.path.join(args.start_model, "tokenizer_config.json"))
-        args.tokenizer = args.start_model if has_tok else "output/sft_v2/medium/final"
+        args.tokenizer = args.start_model if has_tok else f"output/sft_v2/{sft}/final"
     if (args.problems_per_step * args.rollouts) % args.updates_per_step:
         ap.error("answers per rollout step must split evenly into the updates")
     if ((args.problems_per_step * args.rollouts) // args.updates_per_step) % args.micro_batch:
@@ -149,7 +159,7 @@ def build_config(args, im_end_id):
         epsilon_high=0.28,  # DAPO clip-higher
         mask_truncated_completions=False,  # cut-off answers stay in the loss with reward 0
         # --- optimizer
-        learning_rate=args.lr,  # 1e-6 (e3, Dr. GRPO, DAPO)
+        learning_rate=args.lr,  # 3e-6 (1e-6, as in e3 / Dr. GRPO / DAPO, was too slow for 150 steps)
         lr_scheduler_type="constant",  # TRL's default decays linearly; we want constant
         warmup_steps=0,
         optim=args.optim,  # 8-bit AdamW states; weights stay float32
@@ -371,7 +381,7 @@ def main():
         open(os.path.join(args.run_dir, "DONE"), "w").close()
         print(f"finished: {args.steps} rollout steps")
     else:
-        print(f"stopped at rollout step {trainer.state.global_step // 2}; resubmit to continue")
+        print(f"stopped at rollout step {trainer.state.global_step // args.updates_per_step}; resubmit to continue")
 
 
 if __name__ == "__main__":

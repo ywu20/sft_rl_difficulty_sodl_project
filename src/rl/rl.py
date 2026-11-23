@@ -190,9 +190,14 @@ def checkpoint_steps(run_dir):
 
 
 def latest_resumable(run_dir):
-    """The newest checkpoint that still has its optimizer state, or None."""
+    """The newest complete checkpoint that still has its optimizer state, or None.
+
+    Complete = trainer_state.json exists: the Trainer writes it last, so a job killed while saving
+    (cancelled, preempted, node failure) leaves a checkpoint without it, which can't be resumed from.
+    Older checkpoints keep their optimizer state until a newer save completes, so one is still there.
+    """
     for step, path in sorted(checkpoint_steps(run_dir).items(), reverse=True):
-        if os.path.exists(os.path.join(path, "optimizer.pt")):
+        if all(os.path.exists(os.path.join(path, f)) for f in ("optimizer.pt", "trainer_state.json")):
             return path
     return None
 

@@ -52,6 +52,32 @@ def pending(run_dir, start_model, save_every, updates_per_step):
     return [(s, p) for s, p in targets if s not in done]
 
 
+def share_step0(run_dir, val_file, key):
+    """Step 0 is the same SFT model on the same problems for every run from that model: validate it once.
+
+    The first run's step-0 answers are saved next to the validation file ({val_file}_step0.parquet, with
+    the model and sampling settings in a .json beside it). Other runs copy them instead of sampling again,
+    but only if the model and settings match. Returns what it did, for the log.
+    """
+    import shutil
+
+    mine = os.path.join(run_dir, "val", "step_00000.parquet")
+    shared = val_file[: -len(".parquet")] + "_step0.parquet" if val_file.endswith(".parquet") else val_file + "_step0"
+    meta = shared + ".json"
+    if not os.path.exists(mine) and os.path.exists(shared) and os.path.exists(meta):
+        with open(meta) as f:
+            if json.load(f) == key:
+                shutil.copyfile(shared, mine)
+                return f"step 0 copied from {shared}"
+            return f"step 0 not copied: {meta} has other settings"
+    if os.path.exists(mine) and not os.path.exists(shared):
+        shutil.copyfile(mine, shared)
+        with open(meta, "w") as f:
+            json.dump(key, f, indent=2)
+        return f"step 0 saved for other runs: {shared}"
+    return None
+
+
 def validate_one(model_path, step, val, out_path, k, temperature, top_p, max_tokens, seed):
     """Sample, grade and save one checkpoint's answers."""
     from src.generate import generate, load_model
@@ -127,6 +153,11 @@ def main():
         validate_one(model, step, val, out, ours.k, ours.temperature, ours.top_p, args.max_tokens, args.seed)
         return
 
+    key = {"start_model": args.start_model, "k": ours.k, "temperature": ours.temperature, "top_p": ours.top_p,
+           "max_tokens": args.max_tokens, "seed": args.seed}
+    note = share_step0(args.run_dir, args.val_file, key)
+    if note:
+        print(note)
     todo = pending(args.run_dir, args.start_model, args.save_every, args.updates_per_step)
     print(f"{args.run_dir}: {len(val)} validation problems; to validate: {[s for s, _ in todo] or 'nothing'}")
     for step, model in todo:
@@ -135,6 +166,9 @@ def main():
                "--k", str(ours.k), "--temperature", str(ours.temperature), "--top-p", str(ours.top_p), *rest]
         if subprocess.run(cmd).returncode != 0:
             print(f"step {step} failed; continuing with the rest", flush=True)
+    note = share_step0(args.run_dir, args.val_file, key)  # the first run saves its new step 0 for the others
+    if note:
+        print(note)
     summarize(args.run_dir)
 
 
