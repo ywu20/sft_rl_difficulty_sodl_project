@@ -20,6 +20,20 @@ Each step has its own README with its files, how to run it, outputs, method and 
 
 Each step's design decisions, with their reasons and sources, are in that step's README.
 
+## Problem blocks
+
+Every step draws problems from the same shuffled DeepScaleR order (`load_problems` with seed 0; 39,129 usable problems after dropping empty and duplicate rows). `--skip` and `--n` in `scripts/difficulty_bins.py` select a block, and the blocks never overlap. A different `--seed` reshuffles the order, so scoring runs always keep seed 0.
+
+| Problems (position in the shuffled order) | Used by | Scored by | Sampling | Output |
+|---|---|---|---|---|
+| 1–8,500 (`--n 8500`) | Step 1: base-model bins; SFT train/val; the old test split | base model | T 0.6, top-p 0.95 | `output/difficulty_bins_base_model/` |
+| 8,501–10,000 (`--skip 8500 --n 1500`) | Step 5: evaluation block (labels for the evaluation groups) | base model | T 0.6, top-p 0.95 | `output/eval_block_base/` |
+| 10,001–24,000 (`--skip 10000 --n 14000`; can grow to 29,129) | Step 4: RL problems (bins, train/val/test) | each SFT model (`checkpoint-120`) | T 1.0, top-p 1.0 | `output/rescore_sft_{medium,hard}/` |
+
+- **The old test split is no longer held out.** Step 1's test split (200 per level) was used to choose `checkpoint-120` in the midterm pilot. Final results use the evaluation block.
+- **The evaluation block can't grow.** It ends where the RL block starts, so ~270 problems in the rarest base group (medium) is the most there will be.
+- **The RL block can grow** with a larger `--n` in the same output folder, up to `--n 19129` (position 29,129, the end of the dataset).
+
 ## Layout
 
 ```

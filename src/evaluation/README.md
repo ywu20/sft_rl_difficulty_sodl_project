@@ -11,6 +11,9 @@ Step 5: measure every model on the same held-out problems, and compare pass@k cu
 | `src/evaluation/pass_at_k.py` | `pass_at_k`, `pass_at_k_curve`: the unbiased pass@k estimator (Chen et al., 2021). To write. |
 | `scripts/difficulty_bins.py` | the runner: `--model`, `--skip`, `--n`, `--k`, `--no-splits` sample and grade any checkpoint on a block of problems |
 | `tests/test_evaluation.py` | tests for `pass_at_k` |
+| `scripts/eval_pass_k.py` | k samples per problem on the test problems (step 1's test split, 200 per level, plus the 200 never problems in `never_test_ids.txt`); writes every answer and a per-level pass@1 / pass@k summary. Tested in `tests/test_eval_script.py` |
+| `scripts/eval.sbatch` | the cluster job: `sbatch scripts/eval.sbatch sft_hard yuqing-wu/sodl-sft-hard --subfolder final` |
+| `src/evaluation/never_test_ids.txt` | the 200 hand-checked never-solved test problems (no wrong answers, missing figures, ill-posed or multi-part questions) |
 
 ## Models
 
@@ -22,11 +25,12 @@ Nine models, each evaluated the same way:
 
 ## Problems
 
-- **A block of new problems**, right after the 8,500 scored in step 1 (`--skip 8500`). None of them are used for SFT data, RL data or step-1 binning.
+- **A block of 1,500 new problems**, 8,501-10,000 of the shuffled order, right after the 8,500 scored in step 1 (`--skip 8500 --n 1500`, labels in `output/eval_block_base/`). None of them are used for SFT data, RL data or step-1 binning. See "Problem blocks" in the top-level README.
+- **Not step 1's test split:** that split was used to choose `checkpoint-120` in the midterm pilot, so it is no longer held out.
 - **Groups by base-model difficulty**, the same for every model: easy (7-10 correct of 10), medium (3-6), hard (1-2), never (0). The labels come from a **separate** base-model scoring run on the block (10 tries, same sampling as below). The evaluation samples are fresh, so the base model's own results aren't biased by the tries that sorted the problems (regression to the mean).
 - **The same number of problems per group**, picked at random from the block: 200 per group (open: up to 500).
 - **No filtering:** the never group keeps every problem the base model got 0 of 10 on, including answers spelled in words and estimation questions.
-- **RL never touches the block:** RL's re-scoring starts at `--skip 20000`, which leaves room to grow the block without overlap.
+- **RL never touches the block:** RL's re-scoring starts right after it (`--skip 10000`), so the block can't grow. Its rarest group (medium, ~270 expected) caps the group size.
 
 ## Two tiers
 

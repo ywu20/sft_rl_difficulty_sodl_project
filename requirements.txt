@@ -5,3 +5,4 @@ datasets
 math-verify[antlr4_13_2]
 vllm  # GPU only; also installs torch and transformers
 trl   # GPU only; SFT (step 3). Check `pip check` after installing: vllm and trl both pin transformers
+bitsandbytes  # GPU only; 8-bit AdamW for RL (scripts/rl.py --optim adamw_bnb_8bit)

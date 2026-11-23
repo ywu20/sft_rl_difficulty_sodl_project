@@ -23,7 +23,7 @@ Outputs in `output/sft_v2/{bin}/`: `final/` (model and tokenizer), a checkpoint 
 
 ## First runs (output/sft, replaced)
 
-The first SFT-medium and SFT-hard runs (kept on Hugging Face as `yuqing-wu/sodl-sft-medium` and `yuqing-wu/sodl-sft-hard`) ended every answer with `<|im_end|>` and stored weights in bf16. They never learned to stop: at the end of a teacher answer they gave `<|im_end|>` about 0% probability (40 of 40 medium validation answers, float32), putting it on rare tokens instead. In the pilot, 26-40% of their answers had a stray foreign-script token right after the final answer, and 25-52% ran on to the 4,096-token cap. Two causes:
+The first SFT-medium and SFT-hard runs (kept on Hugging Face as `yuqing-wu/sodl-sft-medium-deprecated` and `yuqing-wu/sodl-sft-hard-deprecated`; `yuqing-wu/sodl-sft-medium` and `yuqing-wu/sodl-sft-hard` now hold the current runs) ended every answer with `<|im_end|>` and stored weights in bf16. They never learned to stop: at the end of a teacher answer they gave `<|im_end|>` about 0% probability (40 of 40 medium validation answers, float32), putting it on rare tokens instead. In the pilot, 26-40% of their answers had a stray foreign-script token right after the final answer, and 25-52% ran on to the 4,096-token cap. Two causes:
 
 - `<|im_end|>` is barely trained in Qwen3-1.7B-Base: its embedding has norm 0.375 against a median of 1.62, and its nearest neighbours are rare Thai tokens.
 - With weights stored in bf16, an update smaller than about 1/256 of a weight is rounded away at every step. SFT changed that embedding by at most 1.3e-3.
