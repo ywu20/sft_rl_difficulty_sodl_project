@@ -57,12 +57,14 @@ Any `scripts/rl.py` flag can follow the script name in these commands. A resumed
 - **Learning-rate pilot (1e-6, `output/rl_pilot/sft_medium_1-2/`, steps 0-66, then stopped):** ~13 min per step, 42 GB peak memory. Training reward rose slightly (0.143 for steps 1-40, 0.155 for 46-66), but validation pass@1 on the 1-2 bin didn't move beyond noise (0.119 at step 0; 0.138, 0.130, 0.135 at steps 20, 40, 60; ±0.016), and the other bins stayed flat. Answers grew longer on validation (1-2 cut off at 4,096: 28% → 35%), and entropy rose (0.21 → ~0.26). Clip ratio stayed 0. Published runs at 1e-6 train for hundreds to thousands of steps; our budget allows 100-200. So the final runs use 3e-6, and 150 steps. Report the 1e-6 run as the learning-rate pilot.
 - **SFT-medium × 1-2 at 3e-6 is the first final run.** It passed the checks at steps 20-40 (1-2 validation rising, other bins steady, entropy under ~0.35, cut-off under ~40%); results below. The settings stay fixed for every remaining run, so differences between runs come from difficulty, not settings. A length penalty or KL variant would be a separate ablation afterwards.
 - **RL bins per starting point:** 3, from 1-2, 3-4 and 5-6 (or 5-7 at the top), so 6 runs. Decided after more scoring (below).
-- **Run order (decided 2026-11-25, in case not all 6 fit):** the core is a 2×2 at the two ends of the range, {SFT-medium, SFT-hard} × {1-2, 5-6}; the 3-4 runs come 5th and 6th.
+- **Run order (decided 2026-11-25, in case not all 6 fit):** the core is a 2×2 at the two ends of the range, {SFT-medium, SFT-hard} × {1-2, 5-7}; the 3-4 runs come 5th and 6th.
 
-  | | RL 1-2 | RL 5-6 | RL 3-4 |
+  | | RL 1-2 | RL 5-7 | RL 3-4 |
   |---|---|---|---|
-  | SFT-medium | done | 2nd | 5th |
-  | SFT-hard | 1st (now) | 3rd | 6th |
+  | SFT-medium | done | 2nd (started with SFT-hard × 1-2) | 5th |
+  | SFT-hard | 1st | 3rd | 6th |
+
+  **Top bin is 5-7, not 5-6 (decided 2026-11-25):** it fits with the 14,000 problems already scored, so no extra scoring (saves ~8.6 GPU-h). Per score it needs ~333 train + ~67 test (200 per bin) + 50 validation ≈ 450; score 7 has 483 / 489 (SFT-medium / SFT-hard), score 6 has 503 / 510, score 5 has 613 / 579. The cost is an uneven bin width (3 scores vs 2), to state in the report.
 
   Along a row: does RL difficulty matter? Down a column: does the SFT checkpoint matter (Pratisha's suggestion)? 5-6 goes before 3-4 because it is the biggest contrast with 1-2 and has far fewer groups with no learning signal (chance all 8 answers are wrong: ~27% at p ≈ 0.15, ~3% at p ≈ 0.35, ~0.2% at p ≈ 0.55; 1-2 measured ~37%). 5-6 first needs the extra scoring (below); SFT-hard × 1-2 runs meanwhile. Fixed now, before seeing results, so the choice of runs can't follow the results.
 - **Steps (proposed 2026-11-25, not decided):** stop the remaining runs at 140 and evaluate step 140 for every run (SFT-medium × 1-2: `checkpoint-280`). The learning rate is constant with no warmup, so step 140 of a 140-step run is the same as step 140 of the 150-step run. Step 140 comes before the late drift seen at steps 146-150, and it is where the 1-2 gain is clear (at step 100 the gain is about one noise unit). If a run breaks earlier, every run moves to the same earlier step.
@@ -209,7 +211,7 @@ Clip ratio 0 throughout (expected: each answer is used once, at most one small u
 ## Open
 
 - How many steps the remaining runs train (140 or 150), and which step is evaluated for every run.
-- Whether the top bin is 5-6 (after more scoring) or 5-7.
+- ~~Whether the top bin is 5-6 or 5-7~~: 5-7 (decided 2026-11-25, see "Run order").
 - Whether to add the never-solved SFT branch.
 - Whether Pratisha meant different SFT *data difficulties* (the plan above) or different SFT *training lengths* (e.g. `checkpoint-40` vs `checkpoint-120`); the second would change the plan.
 
