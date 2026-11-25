@@ -4,8 +4,8 @@ Takes the same flags as scripts/rl.py, so it finds the same run folder, start mo
 
     python scripts/rl_validate.py --mix 1-2
 
-Validates step 0 (the SFT checkpoint the run starts from) and every regular checkpoint not yet
-validated, each in its own process (vLLM doesn't release the GPU cleanly within one process).
+Validates step 0 (the SFT checkpoint the run starts from), every regular checkpoint and, once the run
+is finished, its final checkpoint (e.g. step 150), whichever aren't validated yet, each in its own process (vLLM doesn't release the GPU cleanly within one process).
 Safe to rerun at any time: finished steps are skipped, and checkpoints still being written are
 left for next time.
 
@@ -40,12 +40,19 @@ def rl_flags(argv):
 
 
 def pending(run_dir, start_model, save_every, updates_per_step):
-    """[(rollout_step, model_path)] still to validate: step 0, then each complete regular checkpoint."""
+    """[(rollout_step, model_path)] still to validate: step 0, each complete regular checkpoint, and
+    the final checkpoint of a finished run.
+
+    Regular = every save_every rollout steps. Off-grid checkpoints are usually the stop-before-the-time-
+    limit saves, which are deleted once a regular one exists, so they're skipped. The one exception is
+    the last checkpoint of a finished run (DONE exists): e.g. step 150 when checkpoints come every 20.
+    """
+    complete = {g: p for g, p in sorted(checkpoint_steps(run_dir).items())
+                if os.path.exists(os.path.join(p, "trainer_state.json"))}  # written last
+    final = max(complete) if complete and os.path.exists(os.path.join(run_dir, "DONE")) else None
     targets = [(0, start_model)]
-    for gstep, path in sorted(checkpoint_steps(run_dir).items()):
-        regular = gstep % (save_every * updates_per_step) == 0
-        complete = os.path.exists(os.path.join(path, "trainer_state.json"))  # written last
-        if regular and complete:
+    for gstep, path in complete.items():
+        if gstep % (save_every * updates_per_step) == 0 or gstep == final:
             targets.append((gstep // updates_per_step, path))
     done = {int(m.group(1)) for f in glob.glob(os.path.join(run_dir, "val", "step_*.parquet"))
             if (m := re.search(r"step_(\d+)\.parquet$", f))}

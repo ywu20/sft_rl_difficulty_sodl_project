@@ -219,6 +219,20 @@ def check_validate_pending_and_summary():
         assert out[(0, "1-2")]["pass_at_1"] == 0.25 and out[(0, "1-2")]["pass_at_8"] == 0.5
         assert out[(0, "3-6")]["pass_at_1"] == 1.0 and out[(0, "all")]["problems"] == 3
 
+    # The final checkpoint of a finished run is validated even off the 20-step grid (step 150 = checkpoint-300).
+    with tempfile.TemporaryDirectory() as run:
+        for step in [280, 300]:
+            os.makedirs(os.path.join(run, f"checkpoint-{step}"))
+            open(os.path.join(run, f"checkpoint-{step}", "trainer_state.json"), "w").close()
+        steps = [s for s, _ in val.pending(run, "start", 20, 2)]
+        assert steps == [0, 140], f"before DONE, an off-grid checkpoint (a time-limit save) is skipped: {steps}"
+        open(os.path.join(run, "DONE"), "w").close()
+        steps = [s for s, _ in val.pending(run, "start", 20, 2)]
+        assert steps == [0, 140, 150], f"after DONE, the final checkpoint is validated: {steps}"
+        os.makedirs(os.path.join(run, "checkpoint-310"))  # incomplete: no trainer_state.json
+        steps = [s for s, _ in val.pending(run, "start", 20, 2)]
+        assert steps == [0, 140, 150], f"an incomplete checkpoint is never the final one: {steps}"
+
 
 def check_share_step0():
     val = _load_script("rl_validate")
