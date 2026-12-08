@@ -51,6 +51,28 @@ Any `scripts/rl.py` flag can follow the script name in these commands. A resumed
 
 **Validating early:** the chain validates after each 8-hour job. To see a checkpoint sooner, submit a validation job with the run's flags once the checkpoint exists, e.g. `sbatch scripts/rl_validate.sbatch --mix 1-2`. TRL counts optimizer updates, 2 per rollout step: `checkpoint-40` is rollout step 20.
 
+## How a training run works
+
+One run = one SFT model trained with GRPO on one bin's **1,000 training problems** (999 distinct ids in the saved rollouts), for **150 rollout steps**.
+
+**One rollout step:**
+
+1. **Pick 64 problems** from the 1,000.
+2. **Generate 8 answers to each** with the current model (vLLM, T 1.0, top-p 1.0, up to 4,096 tokens): 512 answers.
+3. **Grade:** reward 1 if the last `\boxed{}` is correct (math-verify), else 0. A cut-off answer has no final answer and gets 0.
+4. **Advantage, within each problem's group of 8:** reward minus the group's mean reward (Dr. GRPO: not divided by the std). Example: 3 of 8 right → mean 0.375 → right answers +0.625, wrong ones −0.375.
+5. **Update:** raise the probability of the tokens in above-average answers, lower it for below-average ones. The 512 answers are split into **2 optimizer updates of 256**; each answer is used once. So TRL's step count is twice the rollout step: `checkpoint-300` = rollout step 150.
+6. Repeat with the updated model.
+
+**No-signal groups.** If all 8 answers to a problem get the same reward (all wrong or all right), every advantage is 0 and the problem contributes nothing to that step's update. DAPO's dynamic sampling would drop such groups and sample more problems; we keep them, so a step with 40% no-signal groups learns from about 38 of its 64 problems. All-right groups never contain a cut-off answer, since a cut-off answer gets reward 0.
+
+**Over a run:** 150 × 64 = 9,600 problem draws from 1,000 problems, so each problem comes up **about 10 times** (median 10, range 1-14), roughly 10 passes over the pool. Each time it gets 8 fresh answers from the model as it is then, so it is a new group: problem X at step 12 and at step 97 count as two groups. That is why rollout statistics count groups per step, e.g. the last 10 steps = 10 × 64 = 640 groups. The two bins behave very differently (`notebooks/rl/core_results.ipynb`, sections 2a and 3a):
+
+- **1-2:** about 40% of groups are all wrong at every point of the run. Problems the model never solves never get a push toward a right answer, so they stay unsolved.
+- **5-7:** almost every group carries signal at first. As the model learns its training problems, groups turn all right: about 25% by step 150. The run slowly runs out of useful problems.
+
+**Validation is separate from training.** At step 0 and every 20 rollout steps, a saved checkpoint answers 500 fixed validation problems, 8 times each at T 0.6 / top-p 0.95. It never changes the weights; it is a health check (see "Validation" below).
+
 ## Design
 
 - **Starting points:** SFT-medium and SFT-hard (`checkpoint-120`, the end of epoch 2, of each; chosen in the midterm pilot).

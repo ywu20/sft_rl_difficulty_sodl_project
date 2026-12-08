@@ -79,7 +79,7 @@ def check_problem_selection():
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "problems.parquet")
         _fake_problems(path)
-        p = script.load_test_problems(path)
+        p = script.load_test_problems(path, script.LEVELS)
         counts = p["level"].value_counts().to_dict()
         assert counts == {"easy": 3, "medium": 3, "hard": 3, "never": 200}, f"level counts {counts}"
         assert not p["id"].str.endswith("_train").any(), "train problems must not be evaluated"
@@ -92,7 +92,8 @@ def check_run_and_summary():
     with tempfile.TemporaryDirectory() as tmp:
         probs = os.path.join(tmp, "problems.parquet")
         _fake_problems(probs)
-        argv = ["--name", "m", "--model", "some/model", "--k", "4", "--problems", probs, "--out-dir", tmp]
+        argv = ["--name", "m", "--model", "some/model", "--k", "4", "--problems", probs, "--out-dir", tmp,
+                "--problem-set", "step1"]
         _Calls.loads, _Calls.levels = 0, []
         script.main(argv)
         out = os.path.join(tmp, "m")
@@ -112,7 +113,7 @@ def check_run_and_summary():
 
         # A rerun with other settings into the same folder stops.
         try:
-            script.main(argv[:5] + ["8"] + argv[6:])
+            script.main(argv[:5] + ["8"] + argv[6:])  # --k 8
         except SystemExit:
             pass
         else:
@@ -120,9 +121,71 @@ def check_run_and_summary():
         assert json.load(open(os.path.join(out, "settings.json")))["k"] == 4
 
 
+def _fake_test_set(folder):
+    rows = [{"id": f"{b}_{i}", "problem": f"{b} {i}", "answer": str(i), "n_correct": n, "mean_tokens": 100.0,
+             "frac_truncated": 0.0, "bin": b, "split": "test"}
+            for b, n in [("never", 0), ("hard", 1), ("medium", 4), ("easy", 9)] for i in range(5)]
+    rows += [{"id": f"extra_{i}", "problem": "x", "answer": "1", "n_correct": 0, "mean_tokens": 100.0,
+              "frac_truncated": 0.0, "bin": "never", "split": "leftover"} for i in range(7)]
+    rows += [{"id": "hard_left", "problem": "x", "answer": "1", "n_correct": 2, "mean_tokens": 100.0,
+              "frac_truncated": 0.0, "bin": "hard", "split": "leftover"}]  # must never be picked
+    path = os.path.join(folder, "problems.parquet")
+    pd.DataFrame(rows).to_parquet(path, index=False)
+    return path
+
+
+def check_final_selection():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = _fake_test_set(tmp)
+        p = script.load_final_problems(path)
+        assert p["level"].value_counts().to_dict() == {"easy": 5, "medium": 5, "hard": 5, "never": 5}
+        assert not p["id"].str.contains("extra|left").any(), "only the test split by default"
+        e = script.load_final_problems(path, ["never_leftover"])
+        assert sorted(e["id"]) == [f"extra_{i}" for i in range(7)], "never_leftover = never problems not in test"
+        assert (e["n_correct"] == 0).all()
+        args = script.parse_args(["--name", "m", "--model", "x"])
+        assert args.problem_set == "final" and args.levels == script.FINAL_LEVELS
+        try:
+            script.parse_args(["--name", "m", "--model", "x", "--problem-set", "step1", "--levels", "never_leftover"])
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError("never_leftover is not a level of the step-1 set")
+
+
+def check_final_chunks_and_resume():
+    _install_fakes()
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = os.path.join(tmp, "ts")
+        os.makedirs(folder)
+        path = _fake_test_set(folder)
+        argv = ["--name", "m", "--model", "some/model", "--k", "4", "--problems", path, "--out-dir", tmp,
+                "--chunk", "2", "--levels", "never"]
+        _Calls.loads, _Calls.levels = 0, []
+        script.main(argv)
+        out = os.path.join(tmp, "m")
+        assert _Calls.levels == [2, 2, 1], f"5 problems in chunks of 2: {_Calls.levels}"
+        assert len(os.listdir(os.path.join(out, "never_parts"))) == 3
+        assert len(pd.read_parquet(os.path.join(out, "never.parquet"))) == 5 * 4
+
+        # Stopped mid-level: the level file and one chunk are missing; a rerun redoes only that chunk.
+        os.remove(os.path.join(out, "never.parquet"))
+        os.remove(os.path.join(out, "never_parts", "part_0001.parquet"))
+        _Calls.loads, _Calls.levels = 0, []
+        script.main(argv)
+        assert _Calls.levels == [2] and _Calls.loads == 1, f"only the missing chunk: {_Calls.levels}"
+        u = pd.read_parquet(os.path.join(out, "never.parquet"))
+        assert sorted(u["id"].unique()) == [f"never_{i}" for i in range(5)] and len(u) == 20
+
+        s = json.load(open(os.path.join(out, "settings.json")))
+        assert s["problem_set"] == "final"
+
+
 if __name__ == "__main__":
     n_pass = 0
-    checks = [("problem selection", check_problem_selection), ("run, summary, rerun", check_run_and_summary)]
+    checks = [("problem selection", check_problem_selection), ("run, summary, rerun", check_run_and_summary),
+              ("final set selection", check_final_selection),
+              ("final set chunks and resume", check_final_chunks_and_resume)]
     for name, fn in checks:
         try:
             fn()
