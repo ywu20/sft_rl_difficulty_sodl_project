@@ -19,6 +19,7 @@ import re
 import shutil
 import time
 
+import numpy as np
 import pandas as pd
 
 from src.grading import grade_many
@@ -132,11 +133,17 @@ def to_grpo_rows(df):
 # ---------------------------------------------------------------- reward
 
 
-def make_reward(rollout_dir, max_completion_length, eos_ids, processes=8):
+def make_reward(rollout_dir, max_completion_length, eos_ids, processes=8, kind="correct", p=0.5, seed=0):
     """The GRPO reward: 1.0 if the answer is correct (src.grading.is_correct), else 0.0.
 
     An answer cut off at max_completion_length gets 0 even if a \\boxed{} appears in it, so the
     model is never paid for running out of tokens.
+
+    kind="random" (the random-reward control): every answer that was not cut off gets 1.0 with
+    probability p, else 0.0, whatever it says. Cut-off answers still get 0, so the length pressure
+    from the cap is the same as in a real run and only the link to correctness is removed. The
+    draws are seeded by (seed, rollout step), so a resumed job gives the same rewards for a step.
+    Answers are still graded, and the true result is saved as `correct_text`.
 
     Also saves every rollout (problem id, answer, reward, length, cut off) to
     {rollout_dir}/step_XXXXX.parquet, one file per rollout step, for per-problem analysis.
@@ -150,11 +157,15 @@ def make_reward(rollout_dir, max_completion_length, eos_ids, processes=8):
         cut_off = [n >= max_completion_length and (not ids or ids[-1] not in eos_ids)
                    for n, ids in zip(lengths, completion_ids)]
         correct = grade_many(list(zip(completions, answer)), processes=processes)
-        rewards = [0.0 if c else float(ok) for ok, c in zip(correct, cut_off)]
 
         global_step = trainer_state.global_step if trainer_state is not None else -1
         # Rollout step k (counting from 1) is generated after 2(k-1) optimizer steps; checkpoint-40 = rollout step 20.
         rollout_step = global_step // 2 + 1 if global_step >= 0 else 0
+        if kind == "random":
+            draws = np.random.default_rng([seed, rollout_step]).random(len(completions)) < p
+            rewards = [0.0 if c else float(d) for d, c in zip(draws, cut_off)]
+        else:
+            rewards = [0.0 if c else float(ok) for ok, c in zip(correct, cut_off)]
         rows = pd.DataFrame({
             "rollout_step": rollout_step,
             "global_step": global_step,
@@ -173,6 +184,7 @@ def make_reward(rollout_dir, max_completion_length, eos_ids, processes=8):
         return rewards
 
     correctness.last = None
+    correctness.kind = kind
     return correctness
 
 

@@ -2,7 +2,7 @@
 # Queues a whole RL run (step 4): N training jobs one after another, a validation job after each,
 # and step 0's validation right away. Any scripts/rl.py flags follow N:
 #     bash scripts/rl_chain.sh 4 --mix 1-2
-# Run it from the project folder on a login node (/scratch/yw6974/sft_rl_difficulty_sodl_project).
+# Run it from the project folder on a login node (e.g. /scratch/$USER/sft_rl_difficulty_sodl_project).
 #
 # Each training job starts once the one before it has ended, however it ended (afterany): finished
 # its 7.5 h, cancelled, preempted or crashed. It resumes from the newest complete checkpoint, so a
@@ -26,6 +26,7 @@ cd "$(dirname "$0")/.."
 # rl_hard_1-2 (training), val_hard_1-2 (validation), val0_hard_1-2 (step 0).
 sft=medium
 mix=""
+reward=correct
 args=("$@")
 for ((j = 0; j < ${#args[@]}; j++)); do
     case "${args[j]}" in
@@ -33,6 +34,8 @@ for ((j = 0; j < ${#args[@]}; j++)); do
         --sft=*) sft=${args[j]#--sft=} ;;
         --mix) mix=${args[j + 1]:-} ;;
         --mix=*) mix=${args[j]#--mix=} ;;
+        --reward) reward=${args[j + 1]:-} ;;
+        --reward=*) reward=${args[j]#--reward=} ;;
     esac
 done
 if [[ -z "$mix" ]]; then
@@ -40,7 +43,8 @@ if [[ -z "$mix" ]]; then
     exit 1
 fi
 run="${sft}_${mix}"
-echo "run: SFT-$sft x $mix (output/rl/sft_${run}/)"
+[[ "$reward" == "random" ]] && run="${run}_random"  # random-reward control: own folder and job names
+echo "run: SFT-$sft x $mix, reward $reward (output/rl/sft_${run}/)"
 
 submit() {  # prints the job id
     sbatch --parsable --kill-on-invalid-dep=yes "$@" | cut -d';' -f1

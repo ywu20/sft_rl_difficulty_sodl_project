@@ -13,11 +13,11 @@ if [[ "$bin" != "medium" && "$bin" != "hard" ]]; then
     exit 1
 fi
 
-cd /scratch/yw6974/sft_rl_difficulty_sodl_project
+cd "$(dirname "$0")/.."  # the project folder
 singularity exec --bind /scratch /share/apps/images/cuda13.0.1-cudnn9.13.0-ubuntu-24.04.3.sif bash -c "
   set -e
   source .venv/bin/activate
-  export HF_HOME=/scratch/yw6974/hf_cache
+  export HF_HOME=/scratch/$USER/hf_cache
   hf download yuqing-wu/sodl-sft-$bin --include 'checkpoint-120/*' --local-dir output/sft_v2/$bin
   hf download yuqing-wu/sodl-rescore-sft-$bin problems.parquet settings.json \
       --repo-type dataset --local-dir output/rescore_sft_$bin

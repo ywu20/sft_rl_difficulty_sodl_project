@@ -126,6 +126,61 @@ def check_reward():
         assert saved["correct_text"].tolist() == [True, False, True, True]
 
 
+def check_random_reward():
+    eos = [151643, 151645]
+    with tempfile.TemporaryDirectory() as tmp:
+        reward = rl.make_reward(os.path.join(tmp, "rollouts"), max_completion_length=5, eos_ids=eos, processes=2,
+                                kind="random", p=0.5, seed=0)
+        assert reward.kind == "random"
+
+        class State:
+            global_step = 4
+
+        n = 400
+        completions = ["so \\boxed{3}"] * n
+        ids = [[1, 2, 151643]] * (n - 100) + [[1, 2, 3, 4, 5]] * 100  # the last 100 are cut off
+        kw = dict(prompts=["p"] * n, completions=completions, completion_ids=ids, answer=["3"] * n,
+                  id=["a"] * n, n_correct=[5] * n, trainer_state=State())
+        r = reward(**kw)
+        assert all(x == 0.0 for x in r[-100:]), "cut-off answers must get 0 under the random reward too"
+        first = r[:-100]
+        assert set(first) <= {0.0, 1.0} and 0.4 < sum(first) / len(first) < 0.6, \
+            f"all answers are correct, yet about half should get 1: mean {sum(first) / len(first):.2f}"
+        assert reward(**kw) == r, "the same rollout step must give the same draws (resumed jobs)"
+        State.global_step = 6
+        assert reward(**kw) != r, "a new rollout step must give new draws"
+        saved = pd.read_parquet(os.path.join(tmp, "rollouts", "step_00004.parquet"))
+        assert saved["correct_text"].all(), "the true correctness is still saved"
+
+
+def check_random_flags():
+    train = _load_script("rl")
+    a = train.parse_args(["--mix", "5-7", "--reward", "random", "--tokenizer", "tok"])
+    assert a.run_dir == os.path.join("output", "rl", "sft_medium_5-7_random"), a.run_dir
+    assert (a.random_p, a.seed, a.val_file) == (0.5, 0, "output/rl_val/sft_medium.parquet")
+    b = train.parse_args(["--mix", "5-7", "--tokenizer", "tok"])
+    assert b.reward == "correct" and b.run_dir == os.path.join("output", "rl", "sft_medium_5-7")
+
+
+def check_settings_from_older_runs():
+    """A run started before --reward existed must resume with the new code (default reward)."""
+    import json
+    train = _load_script("rl")
+    with tempfile.TemporaryDirectory() as run:
+        a = train.parse_args(["--mix", "3-4", "--tokenizer", "tok", "--run-dir", run])
+        old = {k: v for k, v in vars(a).items() if k not in ("reward", "random_p")}
+        with open(os.path.join(run, "run_settings.json"), "w") as f:
+            json.dump(old, f)
+        train.check_settings(run, a)  # must not raise
+        a.reward = "random"
+        try:
+            train.check_settings(run, a)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError("switching an existing run to the random reward should be refused")
+
+
 def check_prune_checkpoints():
     with tempfile.TemporaryDirectory() as run:
         def make(step, opt=True, complete=True):
@@ -298,6 +353,9 @@ if __name__ == "__main__":
         ("val_set_locked", check_val_set_locked),
         ("to_grpo_rows", check_to_grpo_rows),
         ("reward", check_reward),
+        ("random_reward", check_random_reward),
+        ("random_flags", check_random_flags),
+        ("settings_from_older_runs", check_settings_from_older_runs),
         ("prune_checkpoints", check_prune_checkpoints),
         ("script_flags", check_script_flags),
         ("share_step0", check_share_step0),

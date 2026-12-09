@@ -6,6 +6,7 @@ so 200 rollout steps = 400 TRL steps, and checkpoint-40 is rollout step 20.
 
     python scripts/rl.py --mix 1-2                 # SFT-medium, problems scoring 1-2
     python scripts/rl.py --sft hard --mix 3-4      # SFT-hard, problems scoring 3-4
+    python scripts/rl.py --mix 5-7 --reward random # random-reward control: reward 1 with p = 0.5, any answer
 
 Resuming: rerun the same command. It continues from the newest checkpoint that has optimizer state.
 Each job saves and stops by itself before --stop-after-hours, so a chain of 8-hour jobs runs the
@@ -47,6 +48,8 @@ ALSO_STOP = "<|im_end|>"  # the chat end token; scoring and evaluation stop on i
 
 # Flags that may differ between the jobs of one run; all others must match run_settings.json.
 RUNTIME_FLAGS = {"stop_after_hours", "report_to"}
+# Flags added after some runs started: a run_settings.json without them means these values.
+ADDED_FLAGS = {"reward": "correct", "random_p": 0.5}
 
 
 def parse_args(argv=None):
@@ -64,7 +67,12 @@ def parse_args(argv=None):
     ap.add_argument("--val-file", default=None,
                     help="validation problems, made on first use (50 per score, scores 1-10), then locked; "
                          "default: output/rl_val/sft_{sft}.parquet")
-    ap.add_argument("--run-dir", default=None, help="default: output/rl/sft_{sft}_{mix}")
+    ap.add_argument("--run-dir", default=None,
+                    help="default: output/rl/sft_{sft}_{mix} (with --reward random: ..._random)")
+    ap.add_argument("--reward", default="correct", choices=["correct", "random"],
+                    help="correct: 1 if the answer is right; random: the random-reward control, 1 with "
+                         "probability --random-p whatever the answer (cut-off answers still get 0)")
+    ap.add_argument("--random-p", type=float, default=0.5, help="with --reward random: chance of reward 1")
     # GRPO (see src/rl/README.md for sources)
     ap.add_argument("--steps", type=int, default=150, help="rollout steps")
     ap.add_argument("--problems-per-step", type=int, default=64)
@@ -94,7 +102,8 @@ def parse_args(argv=None):
     if args.val_file is None:
         args.val_file = f"output/rl_val/sft_{sft}.parquet"
     if args.run_dir is None:
-        args.run_dir = os.path.join("output", "rl", f"sft_{sft}_{args.mix}")
+        suffix = "_random" if args.reward == "random" else ""
+        args.run_dir = os.path.join("output", "rl", f"sft_{sft}_{args.mix}{suffix}")
     if args.tokenizer is None:
         has_tok = os.path.exists(os.path.join(args.start_model, "tokenizer_config.json"))
         args.tokenizer = args.start_model if has_tok else f"output/sft_v2/{sft}/final"
@@ -112,7 +121,8 @@ def check_settings(run_dir, args):
     if os.path.exists(path):
         with open(path) as f:
             before = json.load(f)
-        diff = {k: (before.get(k), v) for k, v in now.items() if k not in RUNTIME_FLAGS and before.get(k) != v}
+        diff = {k: (before.get(k, ADDED_FLAGS.get(k)), v) for k, v in now.items()
+                if k not in RUNTIME_FLAGS and before.get(k, ADDED_FLAGS.get(k)) != v}
         if diff:
             raise SystemExit(f"settings differ from the run's first job (before, now): {diff}\n"
                              "Use a new --run-dir, or the original flags.")
@@ -254,6 +264,8 @@ def print_settings_check(trainer, args, train, val):
         ("loss", f"{a.loss_type}, scale_rewards {a.scale_rewards}, beta {a.beta}, eps {a.epsilon}/{a.epsilon_high}, "
                  f"mask cut-off {a.mask_truncated_completions}"),
         ("sampling", f"T {a.temperature}, top-p {a.top_p}, top-k {a.top_k}, max {a.max_completion_length} tokens"),
+        ("reward", "correct answer = 1, cut off = 0" if args.reward == "correct"
+                   else f"RANDOM: 1 with p = {args.random_p} whatever the answer, cut off = 0"),
         ("stop tokens", f"{[tok.convert_ids_to_tokens(i) for i in trainer.eos_token_ids]}"),
         ("checkpoints", f"every {a.save_steps} TRL steps = {args.save_every} rollout steps"),
         ("GPU", torch.cuda.get_device_name(0) if torch.cuda.is_available() else "none"),
@@ -322,12 +334,16 @@ def check_first_batch(trainer, inputs, out, n_show=2):
                 "token: the stop token is outside the loss mask")
     print(f"--- how answers ended: {ended_by} ---")
 
-    # d. reward vs is_correct
+    # d. reward vs is_correct (random reward: 0 for cut-off answers, else 0 or 1)
     mismatches = 0
     for i in range(min(16, len(last["rewards"]))):
-        expected = 0.0 if last["cut_off"][i] else float(is_correct(last["completions"][i], last["answer"][i]))
-        mismatches += expected != last["rewards"][i]
-    assert mismatches == 0, f"{mismatches} of 16 rewards disagree with is_correct"
+        if getattr(reward, "kind", "correct") == "random":
+            ok = last["rewards"][i] == 0.0 if last["cut_off"][i] else last["rewards"][i] in (0.0, 1.0)
+            mismatches += not ok
+        else:
+            expected = 0.0 if last["cut_off"][i] else float(is_correct(last["completions"][i], last["answer"][i]))
+            mismatches += expected != last["rewards"][i]
+    assert mismatches == 0, f"{mismatches} of 16 rewards break the reward rule ({getattr(reward, 'kind', 'correct')})"
     for i in range(n_show):
         print(f"--- answer {i}: reward {last['rewards'][i]}, {lengths[i]} tokens, reference {last['answer'][i]!r}; "
               "last 300 characters ---")
@@ -358,7 +374,8 @@ def main():
     tok = AutoTokenizer.from_pretrained(args.tokenizer)
     model, stop_ids = load_model(args, tok)
     config = build_config(args, im_end_id=stop_ids[1])
-    reward = make_reward(os.path.join(args.run_dir, "rollouts"), args.max_tokens, stop_ids)
+    reward = make_reward(os.path.join(args.run_dir, "rollouts"), args.max_tokens, stop_ids,
+                         kind=args.reward, p=args.random_p, seed=args.seed)
     progress = os.path.join(args.run_dir, "progress.txt")
     trainer = make_trainer_class()(
         model=model,
