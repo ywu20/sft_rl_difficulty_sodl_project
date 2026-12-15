@@ -2,6 +2,8 @@
 
 Fine-tuning Qwen3-1.7B-Base on DeepScaleR math problems with SFT and then GRPO, to see how the difficulty of the training problems changes the model's outputs and weights. Team: Yuqing Wu, Tingxuan Wu.
 
+Some of the evaluation code we used (pass@k runs) is in Tingxuan's repo: [github.com/Winnie1221/sodl-eval](https://github.com/Winnie1221/sodl-eval).
+
 **Question:** How does the difficulty of the training problems affect pass@k, the output distribution and the weights after SFT and after RL?
 
 - **SFT:** three runs from the base model, on easy (7-10), medium (3-6) and hard (1-2) problems, scored by the base model.
