@@ -1,5 +1,5 @@
 #!/bin/bash
-# Uploads a finished RL run folder to Hugging Face (private model repo), without optimizer state:
+# Uploads a finished RL run folder to Hugging Face (public model repo), without optimizer state:
 #     bash scripts/rl_push.sh sft_medium_1-2
 #     bash scripts/rl_push.sh sft_medium_1-2 output/rl_pilot     # the 1e-6 pilot
 # Repo: yuqing-wu/sodl-rl-{run with _ as -}, e.g. sft_medium_1-2 -> yuqing-wu/sodl-rl-sft-medium-1-2
@@ -25,7 +25,7 @@ singularity exec --bind /scratch /share/apps/images/cuda13.0.1-cudnn9.13.0-ubunt
   set -e
   source .venv/bin/activate
   export HF_HOME=/scratch/$USER/hf_cache
-  hf upload $repo $parent/$run . --repo-type model --private \
+  hf upload $repo $parent/$run . --repo-type model \
       --exclude '*/optimizer.pt' --exclude '*/scheduler.pt' --exclude '*/rng_state*.pth' \
       --commit-message 'RL run $run'
   echo uploaded to $repo

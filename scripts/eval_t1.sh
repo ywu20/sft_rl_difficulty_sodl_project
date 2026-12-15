@@ -2,7 +2,7 @@
 # Re-evaluation of every model on the final test set at pass@64 with temperature 1.0, top-p 1.0
 # (the RL rollout sampling). One Slurm job per model; each runs scripts/eval.sbatch.
 #
-#     bash scripts/eval_t1.sh             # submit all 7 models
+#     bash scripts/eval_t1.sh             # submit all 8 models
 #     bash scripts/eval_t1.sh base rl_medium_1-2   # submit only these
 #
 # Results: output/test_pass64_t1/{name}/ (easy/medium/hard/never.parquet, summary.csv, settings.json).
@@ -13,7 +13,7 @@ set -euo pipefail
 OUT=output/test_pass64_t1
 COMMON="--k 64 --temperature 1.0 --top-p 1.0 --max-tokens 4096 --seed 1 --out-dir $OUT"
 
-ORDER=(base sft_medium sft_hard rl_medium_1-2 rl_medium_5-7 rl_hard_1-2 rl_hard_5-7)
+ORDER=(base sft_medium sft_hard rl_medium_1-2 rl_medium_5-7 rl_hard_1-2 rl_hard_5-7 rl_medium_3-4)
 
 model_of() {  # prints "repo subfolder" (subfolder may be empty)
   case "$1" in
@@ -24,6 +24,7 @@ model_of() {  # prints "repo subfolder" (subfolder may be empty)
     rl_medium_5-7) echo "yuqing-wu/sodl-rl-sft-medium-5-7 checkpoint-300" ;;
     rl_hard_1-2)   echo "yuqing-wu/sodl-rl-sft-hard-1-2 checkpoint-300" ;;
     rl_hard_5-7)   echo "yuqing-wu/sodl-rl-sft-hard-5-7 checkpoint-300" ;;
+    rl_medium_3-4) echo "yuqing-wu/sodl-rl-sft-medium-3-4 checkpoint-300" ;;
     *) return 1 ;;
   esac
 }
