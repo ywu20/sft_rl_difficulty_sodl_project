@@ -39,9 +39,8 @@ RL checkpoint-N is rollout step N/2 (two updates per step).
 | RL problems re-scored by SFT-hard | [yuqing-wu/sodl-rescore-sft-hard](https://huggingface.co/datasets/yuqing-wu/sodl-rescore-sft-hard) |
 | Test set (200 problems per group) | [yuqing-wu/sodl-test-set](https://huggingface.co/datasets/yuqing-wu/sodl-test-set) |
 | Test set re-scored by the SFT models (for regrouping) | [yuqing-wu/sodl-rescore-test-sft](https://huggingface.co/datasets/yuqing-wu/sodl-rescore-test-sft) |
-| Test answers, 64 per problem, T 1.0 | [yuqing-wu/sodl-eval-pass64-t1](https://huggingface.co/datasets/yuqing-wu/sodl-eval-pass64-t1) |
-| Test answers, 64 per problem, T 1.0 (includes SFT-easy and the random-reward run) | [TW3196/sodl-test-pass64-t1](https://huggingface.co/datasets/TW3196/sodl-test-pass64-t1) |
-| Test answers, 64 per problem, T 0.6 (and earlier pass@256 runs) | [TW3196/sodl-eval-rollouts](https://huggingface.co/datasets/TW3196/sodl-eval-rollouts) |
+| Test answers, 64 per problem, T 1.0 | [TW3196/sodl-test-pass64-t1](https://huggingface.co/datasets/TW3196/sodl-test-pass64-t1) [yuqing-wu/sodl-eval-pass64-t1](https://huggingface.co/datasets/yuqing-wu/sodl-eval-pass64-t1) |
+| Test answers, 64 per problem, T 0.6 | [TW3196/sodl-eval-rollouts](https://huggingface.co/datasets/TW3196/sodl-eval-rollouts) [yuqing-wu/sodl-eval-pass64-t06](https://huggingface.co/datasets/yuqing-wu/sodl-eval-pass64-t06) |
 
 ## Steps
 
