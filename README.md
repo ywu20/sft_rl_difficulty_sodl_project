@@ -24,7 +24,6 @@ Checkpoints used in the blog's analysis. Base model: [Qwen/Qwen3-1.7B-Base](http
 | RL SFT-medium × 5-7 | [yuqing-wu/sodl-rl-sft-medium-5-7](https://huggingface.co/yuqing-wu/sodl-rl-sft-medium-5-7) | `checkpoint-300` (step 150) |
 | RL SFT-hard × 1-2 | [yuqing-wu/sodl-rl-sft-hard-1-2](https://huggingface.co/yuqing-wu/sodl-rl-sft-hard-1-2) | `checkpoint-300` (step 150) |
 | RL SFT-hard × 5-7 | [yuqing-wu/sodl-rl-sft-hard-5-7](https://huggingface.co/yuqing-wu/sodl-rl-sft-hard-5-7) | `checkpoint-300` (step 150) |
-| RL SFT-medium × 5-7, random reward | [yuqing-wu/sodl-rl-sft-medium-5-7-random](https://huggingface.co/yuqing-wu/sodl-rl-sft-medium-5-7-random) | validated up to step 100 |
 | RL SFT-medium × 1-2, 8,192-token cap | [TW3196/sodl-rl-sft_medium_1-2_8k](https://huggingface.co/TW3196/sodl-rl-sft_medium_1-2_8k) | partial run (truncation comparison only) |
 | RL SFT-medium × 5-7, 8,192-token cap | [TW3196/sodl-rl-sft_medium_5-7_8k](https://huggingface.co/TW3196/sodl-rl-sft_medium_5-7_8k) | partial run (truncation comparison only) |
 | RL SFT-hard × 1-2, 8,192-token cap | [TW3196/sodl-rl-sft_hard_1-2_8k](https://huggingface.co/TW3196/sodl-rl-sft_hard_1-2_8k) | partial run (truncation comparison only) |
@@ -41,9 +40,8 @@ RL checkpoint-N is rollout step N/2 (two updates per step).
 | Test set (200 problems per group) | [yuqing-wu/sodl-test-set](https://huggingface.co/datasets/yuqing-wu/sodl-test-set) |
 | Test set re-scored by the SFT models (for regrouping) | [yuqing-wu/sodl-rescore-test-sft](https://huggingface.co/datasets/yuqing-wu/sodl-rescore-test-sft) |
 | Test answers, 64 per problem, T 1.0 | [yuqing-wu/sodl-eval-pass64-t1](https://huggingface.co/datasets/yuqing-wu/sodl-eval-pass64-t1) |
-| Test answers, 64 per problem, T 0.6 | [yuqing-wu/sodl-eval-pass64-t06](https://huggingface.co/datasets/yuqing-wu/sodl-eval-pass64-t06) |
 | Test answers, 64 per problem, T 1.0 (includes SFT-easy and the random-reward run) | [TW3196/sodl-test-pass64-t1](https://huggingface.co/datasets/TW3196/sodl-test-pass64-t1) |
-| Earlier evaluation rollouts (pass@64 and pass@256) | [TW3196/sodl-eval-rollouts](https://huggingface.co/datasets/TW3196/sodl-eval-rollouts) |
+| Test answers, 64 per problem, T 0.6 (and earlier pass@256 runs) | [TW3196/sodl-eval-rollouts](https://huggingface.co/datasets/TW3196/sodl-eval-rollouts) |
 
 ## Steps
 
@@ -55,9 +53,9 @@ Each step has its own README with its files, how to run it, outputs and method.
 | 2. SFT data (teacher solutions) | [src/generate_teacher_solutions](src/generate_teacher_solutions/README.md) | Qwen3-8B solutions, 954 train + 84-99 val problems per level |
 | 3. SFT | [src/sft](src/sft/README.md) | SFT-easy, SFT-medium, SFT-hard (`checkpoint-120` used) |
 | 4. RL | [src/rl](src/rl/README.md) | Re-scoring by the SFT models; five GRPO runs and the random-reward control |
-| 5. Evaluation | [src/evaluation](src/evaluation/README.md) | pass@1 to pass@64 on the test set at T 1.0 (base model also at T 0.6) |
+| 5. Evaluation | [src/evaluation](src/evaluation/README.md), notebook [notebooks/analysis/final_eval_pass_k.ipynb](notebooks/analysis/final_eval_pass_k.ipynb) | pass@1 to pass@64 on the test set at T 1.0 (base model also at T 0.6) |
 | 6. Output distribution | [src/output_distribution](src/output_distribution/README.md), notebook [notebooks/analysis/output_distribution_analysis.ipynb](notebooks/analysis/output_distribution_analysis.ipynb) | Answer distributions and per-problem change categories (Shen et al.) |
-| 7. Weight analysis | [src/weight_analysis](src/weight_analysis/README.md), [scripts/weight_analysis](scripts/weight_analysis), notebook [notebooks/analysis/final_weights_analysis.ipynb](notebooks/analysis/final_weights_analysis.ipynb) | Update masks, layer-wise overlap, principal angles, spectrum drift |
+| 7. Weight analysis | [src/weight_analysis](src/weight_analysis/README.md), notebook [notebooks/analysis/final_weights_analysis.ipynb](notebooks/analysis/final_weights_analysis.ipynb) | Update masks, layer-wise overlap, principal angles, spectrum drift |
 
 Each step's design decisions, with their reasons and sources, are in that step's README.
 
@@ -80,9 +78,8 @@ src/                  code, imported by scripts and notebooks
   grading.py          checks a boxed answer; also the RL reward
   <step>/             one folder per step, with its README
 scripts/              command-line runs of each step
-  weight_analysis/      weight-analysis runs (masks, overlaps, update ratios)
   blog/                 builds the blog's interactive figures
-notebooks/<step>/     notebooks per step: runs that need a GPU, and analysis that doesn't
+notebooks/<step>/     notebooks for each training step, e.g. scoring, SFT loss curves, RL validation curves
 notebooks/analysis/   final analysis behind the blog: pass@k, output distribution, weights
 tests/                tests, runnable without a GPU or internet
 output/               results; not code
@@ -106,7 +103,7 @@ python3 -m venv .venv
 pip install -r requirements-gpu.txt
 ```
 
-**Running the analysis notebooks:** `notebooks/analysis/final_eval_pass_k.ipynb` downloads everything it needs from Hugging Face and runs on CPU. The output-distribution and weight notebooks read intermediate results under `output/`, which is not in git; rebuilding them takes the checkpoints above and the scripts in `src/output_distribution/` and `scripts/weight_analysis/`.
+**Running the analysis notebooks:** `notebooks/analysis/final_eval_pass_k.ipynb` downloads everything it needs from Hugging Face and runs on CPU. The output-distribution and weight notebooks read intermediate results under `output/`, which is not in git; rebuilding them takes the checkpoints above and the scripts in `src/output_distribution/` and `src/weight_analysis/`.
 
 ## Related work
 

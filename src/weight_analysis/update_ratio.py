@@ -5,7 +5,7 @@ checkpoint and every layer: which entries of q_proj and o_proj changed (bf16, re
 then the share changed in each row of q_proj and in each column of o_proj. Rows of q and columns
 of o are grouped by attention head (Qwen3-1.7B: 16 heads x 128).
 
-    python scripts/weight_analysis/update_ratio.py --out-dir output/weight_analysis/over_training
+    python src/weight_analysis/update_ratio.py --out-dir output/weight_analysis/over_training
 Writes update_ratio_{run}.npz: steps (n_steps), q_row and o_col (n_steps x 28 x 2048), and
 q_row_null and o_col_null: the same ratios predicted from weight size alone. Each entry gets the
 change rate of its |W0| bin (50 quantile bins, per matrix and step), then rows / columns are averaged.

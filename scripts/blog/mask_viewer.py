@@ -5,7 +5,7 @@ Rows: SFT vs base; RL vs SFT-medium; RL vs SFT-hard. In each row the start's pri
 the share of entries updated and the overlap with the low-magnitude / principal masks, exact, from
 output/weight_analysis/paper_style/mask_overlaps.csv.
 
-Inputs (scripts/weight_analysis/all_layer_masks.py, counts of 1s in 8 x 8 blocks):
+Inputs (src/weight_analysis/all_layer_masks.py, counts of 1s in 8 x 8 blocks):
   update masks:              output/weight_analysis/all_layers/masks_update_*.npz
   principal / low, alpha 0.3: output/weight_analysis/all_layers_a03/masks_{principal,low}_*.npz
 Each mask is shown as the share of 1s in 32 x 32 blocks of entries (4 x 4 of the saved blocks), quantized to 16

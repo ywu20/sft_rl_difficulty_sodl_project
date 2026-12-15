@@ -16,8 +16,8 @@ from src.weight_analysis.principal import changed_mask, principal_mask, low_magn
 from safetensors import safe_open
 
 # paths are defined at the top of paper_style_weights.py; read them without running its main loop
-src = open(os.path.join(REPO, "scripts", "weight_analysis", "paper_style_weights.py")).read().split("K_MASK, K_ANGLE, ALPHA")[0]
-ns = {"__file__": os.path.join(REPO, "scripts", "weight_analysis", "paper_style_weights.py")}
+src = open(os.path.join(REPO, "src", "weight_analysis", "paper_style_weights.py")).read().split("K_MASK, K_ANGLE, ALPHA")[0]
+ns = {"__file__": os.path.join(REPO, "src", "weight_analysis", "paper_style_weights.py")}
 exec(src, ns)
 BASE, SFT_M, SFT_H, RL = ns["BASE"], ns["SFT_M"], ns["SFT_H"], ns["RL"]
 STARTS = {"base": BASE, "sft_medium": SFT_M, "sft_hard": SFT_H}

@@ -1,4 +1,4 @@
-"""Tests for src/weight_analysis/principal.py and scripts/principal_analysis.py, on small
+"""Tests for src/weight_analysis/principal.py and src/weight_analysis/principal_analysis.py, on small
 made-up matrices where the right answer is known (CPU only, no internet).
 
     python tests/test_principal.py
@@ -75,7 +75,7 @@ def check_analyze_matrix_rows():
 def check_script_on_tiny_models():
     from safetensors.torch import save_file
 
-    spec = importlib.util.spec_from_file_location("pa", os.path.join(ROOT, "scripts", "principal_analysis.py"))
+    spec = importlib.util.spec_from_file_location("pa", os.path.join(ROOT, "src", "weight_analysis", "principal_analysis.py"))
     script = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(script)
     with tempfile.TemporaryDirectory() as tmp:

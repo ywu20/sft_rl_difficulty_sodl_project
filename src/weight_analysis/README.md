@@ -36,25 +36,25 @@ After `pip install -r requirements.txt` (no GPU needed). Each float32 checkpoint
 Principal angles and spectrum drift, SFT against the base model:
 
 ```bash
-python scripts/principal_analysis.py --ft sft_medium=yuqing-wu/sodl-sft-medium:checkpoint-120 --ft sft_hard=yuqing-wu/sodl-sft-hard:checkpoint-120
+python src/weight_analysis/principal_analysis.py --ft sft_medium=yuqing-wu/sodl-sft-medium:checkpoint-120 --ft sft_hard=yuqing-wu/sodl-sft-hard:checkpoint-120
 ```
 
 RL against its SFT start (likewise for the other runs):
 
 ```bash
-python scripts/principal_analysis.py --base yuqing-wu/sodl-sft-medium:checkpoint-120 --ft rl_medium_1-2=yuqing-wu/sodl-rl-sft-medium-1-2:checkpoint-300
+python src/weight_analysis/principal_analysis.py --base yuqing-wu/sodl-sft-medium:checkpoint-120 --ft rl_medium_1-2=yuqing-wu/sodl-rl-sft-medium-1-2:checkpoint-300
 ```
 
 Update masks and their overlaps with the principal and low-magnitude masks (reads the checkpoints from the Hugging Face cache; the paths are at the top of the script):
 
 ```bash
-python scripts/weight_analysis/paper_style_weights.py output/weight_analysis/paper_style
+python src/weight_analysis/paper_style_weights.py output/weight_analysis/paper_style
 ```
 
 Update ratios over RL training:
 
 ```bash
-python scripts/weight_analysis/update_ratio.py
+python src/weight_analysis/update_ratio.py
 ```
 
 Results go to `output/weight_analysis/`; the figures are made in `notebooks/analysis/final_weights_analysis.ipynb`.
@@ -64,9 +64,9 @@ Results go to `output/weight_analysis/`; the figures are made in `notebooks/anal
 | File | What it does |
 |---|---|
 | `src/weight_analysis/principal.py` | the masks, overlaps, principal angles and spectrum drift for one matrix |
-| `scripts/principal_analysis.py` | principal angles and spectrum drift for every matrix |
-| `scripts/weight_analysis/paper_style_weights.py` | update masks and overlaps for every matrix |
-| `scripts/weight_analysis/update_ratio.py` | update ratios at every saved RL checkpoint |
-| `scripts/weight_analysis/all_layer_masks.py`, `plot_all_layers.py` | masks of every matrix, for the mask viewer |
-| `scripts/weight_analysis/update_direction.py` | how similar the RL runs' updates are |
+| `src/weight_analysis/principal_analysis.py` | principal angles and spectrum drift for every matrix |
+| `src/weight_analysis/paper_style_weights.py` | update masks and overlaps for every matrix |
+| `src/weight_analysis/update_ratio.py` | update ratios at every saved RL checkpoint |
+| `src/weight_analysis/all_layer_masks.py`, `plot_all_layers.py` | masks of every matrix, for the mask viewer |
+| `src/weight_analysis/update_direction.py` | how similar the RL runs' updates are |
 | `notebooks/analysis/final_weights_analysis.ipynb` | all weight figures (no GPU) |

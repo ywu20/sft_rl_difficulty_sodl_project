@@ -1,6 +1,6 @@
 """Mask figures for every layer and matrix type, saved as PNGs (not shown in a notebook).
 
-Reads output/weight_analysis/all_layers/masks_*.npz (scripts/weight_analysis/all_layer_masks.py) and writes
+Reads output/weight_analysis/all_layers/masks_*.npz (src/weight_analysis/all_layer_masks.py) and writes
 output/weight_analysis/all_layers/{family}_{module}.png: one row per layer (L0-L27); columns:
   vs base: base's principal mask, base's low-magnitude mask, the SFT model's update mask;
   vs the SFT model: its principal mask, its low-magnitude mask, each RL run's update mask.

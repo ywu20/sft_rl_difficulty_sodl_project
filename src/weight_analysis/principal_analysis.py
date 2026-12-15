@@ -6,7 +6,7 @@ fall in W0's principal entries (and how many a magnitude-only update would put t
 how far the top-k singular subspaces rotated, and how much the singular values moved.
 Definitions are in src/weight_analysis/principal.py. Runs on CPU; no GPU needed.
 
-    python scripts/principal_analysis.py \\
+    python src/weight_analysis/principal_analysis.py \\
         --ft sft_medium=yuqing-wu/sodl-sft-medium:final \\
         --ft sft_hard=yuqing-wu/sodl-sft-hard:final
 
@@ -34,7 +34,7 @@ import time
 import pandas as pd
 import torch
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 from src.weight_analysis.principal import MODULES, analyze_matrix, svd, tensor_name  # noqa: E402
 
 N_LAYERS = 28  # Qwen3-1.7B
