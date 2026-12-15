@@ -6,8 +6,8 @@ answer (any equivalent form) is marked ✓ and outlined in red; "no answer" (no 
 off at 4,096 tokens) comes last.
 
     from answer_dist import load, plot_problem       # notebook: one problem
-    python scripts/output_distribution/answer_dist.py png OUT_DIR         # all 800 problems as PNGs
-    python scripts/output_distribution/answer_dist.py html OUT.html       # the blog's interactive viewer (data embedded)
+    python src/output_distribution/answer_dist.py png OUT_DIR         # all 800 problems as PNGs
+    python src/output_distribution/answer_dist.py html OUT.html       # the blog's interactive viewer (data embedded)
 """
 import json, os, sys, textwrap
 import numpy as np, pandas as pd
@@ -141,10 +141,10 @@ if __name__ == "__main__":
             if i % 100 == 0:
                 print(i, flush=True)
     elif what == "html":  # self-contained interactive page for the blog (assets/html/<SLUG>/)
-        tpl = open(os.path.join(REPO, "scripts", "output_distribution", "answer_viewer_template.html")).read()
+        tpl = open(os.path.join(REPO, "src", "output_distribution", "answer_viewer_template.html")).read()
         data = json.dumps(blog_json(cnt, probs), separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-        kx = os.path.join(REPO, "scripts", "output_distribution", "vendor", "katex")
+        kx = os.path.join(REPO, "src", "output_distribution", "vendor", "katex")
         css = open(os.path.join(kx, "katex.min.css")).read().replace(
             "url(fonts/", "url(https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/fonts/")
         js = open(os.path.join(kx, "katex.min.js")).read() + "\n" + open(os.path.join(kx, "auto-render.min.js")).read()

@@ -15,8 +15,8 @@ Two sources:
     val   yuqing-wu/sodl-rl-sft-*/val/step_*.parquet: 5 RL runs x steps 0-150 x 500
           validation problems x 8 answers (T 0.6); step 0 is the SFT start
 
-    python scripts/output_distribution/extract_answers.py --out-dir output/output_distribution
-    python scripts/output_distribution/extract_answers.py --add-models sft_easy   # add one model to answers_test
+    python src/output_distribution/extract_answers.py --out-dir output/output_distribution
+    python src/output_distribution/extract_answers.py --add-models sft_easy   # add one model to answers_test
 Writes answers_test.parquet and answers_val.parquet (no response text).
 """
 

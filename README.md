@@ -52,12 +52,12 @@ Each step has its own README with its files, how to run it, outputs and method.
 | Step | Code | What it produced |
 |---|---|---|
 | 1. Difficulty bins | [src/difficulty_bins](src/difficulty_bins/README.md) | 8,500 problems scored by the base model; train/val/test splits |
-| 2. SFT data (teacher solutions) | [src/generate_teacher_solutions](src/generate_teacher_solutions/README.md) | Qwen3-8B solutions, 954 train + 84 val problems per level |
+| 2. SFT data (teacher solutions) | [src/generate_teacher_solutions](src/generate_teacher_solutions/README.md) | Qwen3-8B solutions, 954 train + 84-99 val problems per level |
 | 3. SFT | [src/sft](src/sft/README.md) | SFT-easy, SFT-medium, SFT-hard (`checkpoint-120` used) |
 | 4. RL | [src/rl](src/rl/README.md) | Re-scoring by the SFT models; five GRPO runs and the random-reward control |
 | 5. Evaluation | [src/evaluation](src/evaluation/README.md) | pass@1 to pass@64 on the test set at T 1.0 (base model also at T 0.6) |
-| 6. Output distribution | [scripts/output_distribution](scripts/output_distribution) | Answer distributions and per-problem change categories (Shen et al.) |
-| 7. Weight analysis | [src/weight_analysis](src/weight_analysis/README.md) | Update masks, layer-wise overlap, principal angles, spectrum drift |
+| 6. Output distribution | [src/output_distribution](src/output_distribution/README.md), notebook [notebooks/analysis/output_distribution_analysis.ipynb](notebooks/analysis/output_distribution_analysis.ipynb) | Answer distributions and per-problem change categories (Shen et al.) |
+| 7. Weight analysis | [src/weight_analysis](src/weight_analysis/README.md), [scripts/weight_analysis](scripts/weight_analysis), notebook [notebooks/analysis/final_weights_analysis.ipynb](notebooks/analysis/final_weights_analysis.ipynb) | Update masks, layer-wise overlap, principal angles, spectrum drift |
 
 Each step's design decisions, with their reasons and sources, are in that step's README.
 
@@ -67,11 +67,9 @@ Every step draws problems from the same shuffled DeepScaleR order (`load_problem
 
 | Problems (position in the shuffled order) | Used by | Scored by | Sampling | Output |
 |---|---|---|---|---|
-| 1–8,500 (`--n 8500`) | Step 1: base-model bins; SFT train/val; the old test split | base model | T 0.6, top-p 0.95 | `output/difficulty_bins_base_model/` |
-| 8,501–10,000 (`--skip 8500 --n 1500`) | Step 5: evaluation block (labels for the evaluation groups) | base model | T 0.6, top-p 0.95 | `output/eval_block_base/` |
-| 10,001–24,000 (`--skip 10000 --n 14000`) | Step 4: RL problems (bins, train/val/test) | each SFT model (`checkpoint-120`) | T 1.0, top-p 1.0 | `output/rescore_sft_{medium,hard}/` |
-
-- **The old test split is not used for results.** Step 1's test split (200 per level) was used to choose `checkpoint-120` in the midterm pilot. Final results use the evaluation block.
+| 1–8,500 (`--n 8500`) | Base-model difficulty bins; SFT train/val | base model | T 0.6, top-p 0.95 | `output/difficulty_bins_base_model/` |
+| 8,501–10,000 (`--skip 8500 --n 1500`) | Test set (labels for the base-model groups) | base model | T 0.6, top-p 0.95 | `output/eval_block_base/` |
+| 10,001–24,000 (`--skip 10000 --n 14000`) | RL problems (bins, train/val/test) | each SFT model (`checkpoint-120`) | T 1.0, top-p 1.0 | `output/rescore_sft_{medium,hard}/` |
 
 ## Layout
 
@@ -82,6 +80,8 @@ src/                  code, imported by scripts and notebooks
   grading.py          checks a boxed answer; also the RL reward
   <step>/             one folder per step, with its README
 scripts/              command-line runs of each step
+  weight_analysis/      weight-analysis runs (masks, overlaps, update ratios)
+  blog/                 builds the blog's interactive figures
 notebooks/<step>/     notebooks per step: runs that need a GPU, and analysis that doesn't
 notebooks/analysis/   final analysis behind the blog: pass@k, output distribution, weights
 tests/                tests, runnable without a GPU or internet
@@ -106,6 +106,8 @@ python3 -m venv .venv
 pip install -r requirements-gpu.txt
 ```
 
+**Running the analysis notebooks:** `notebooks/analysis/final_eval_pass_k.ipynb` downloads everything it needs from Hugging Face and runs on CPU. The output-distribution and weight notebooks read intermediate results under `output/`, which is not in git; rebuilding them takes the checkpoints above and the scripts in `src/output_distribution/` and `scripts/weight_analysis/`.
+
 ## Related work
 
 Papers we use or compare against, with what each is for here. Step READMEs cite the ones that shaped a decision.
@@ -122,7 +124,7 @@ Papers we use or compare against, with what each is for here. Step READMEs cite 
 
 **RL and what it changes**
 - Shao et al. (2024). *DeepSeekMath.* arXiv:2402.03300. Introduces GRPO.
-- Yue et al. (2025). *Does Reinforcement Learning Really Incentivize Reasoning Capacity in LLMs Beyond the Base Model?* arXiv:2504.13837. Pass@k curves of base vs. RL models; our evaluation sampling (temperature 0.6, top-p 0.95).
+- Yue et al. (2025). *Does Reinforcement Learning Really Incentivize Reasoning Capacity in LLMs Beyond the Base Model?* arXiv:2504.13837. Pass@k curves of base vs. RL models; our base-model scoring settings (temperature 0.6, top-p 0.95).
 - Liu et al. (2025). *Understanding R1-Zero-Like Training: A Critical Perspective.* arXiv:2503.20783. Dr. GRPO loss and our starting RL settings.
 - Yu et al. (2025). *DAPO.* arXiv:2503.14476. Clip-higher; we did not use its dynamic sampling.
 - Shao et al. (2025). *Spurious Rewards: Rethinking Training Signals in RLVR.* arXiv:2506.10947. Motivates our random-reward control.
