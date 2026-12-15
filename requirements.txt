@@ -1,8 +1,13 @@
+# Runs without a GPU: analysis notebooks, tests, weight analysis.
+# On a GPU machine, install requirements-gpu.txt instead (it includes this file).
 pandas
 pyarrow
 numpy
 datasets
+huggingface_hub
 math-verify[antlr4_13_2]
-vllm  # GPU only; also installs torch and transformers
-trl   # GPU only; SFT (step 3). Check `pip check` after installing: vllm and trl both pin transformers
-bitsandbytes  # GPU only; 8-bit AdamW for RL (scripts/rl.py --optim adamw_bnb_8bit)
+matplotlib
+ipykernel
+torch
+safetensors
+transformers

@@ -15,7 +15,7 @@ Shared code: `src/prompt.py` (prompt format), `src/generate.py` (vLLM sampling),
 
 ## Running it
 
-Done; don't rerun. To reproduce, on a CUDA GPU after `pip install -r requirements.txt`:
+Done; don't rerun. To reproduce, on a CUDA GPU after `pip install -r requirements-gpu.txt`:
 
 ```bash
 python scripts/difficulty_bins.py --n N --n-train-per-bin N_TRAIN --out-dir output/difficulty_bins_base_model

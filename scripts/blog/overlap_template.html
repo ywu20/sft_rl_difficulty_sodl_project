@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Layer-wise overlap</title>
+<style>
+  html, body { overflow-x: hidden; }
+  body { margin: 0; padding: 10px 12px; background: #fff; color: #1f1f1d;
+         font: 13.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .row { display: flex; gap: 6px 12px; align-items: center; margin-bottom: 6px; }
+  .lab { color: #6b6a66; font-size: 13px; }
+  .seg { display: inline-flex; border: 1px solid #cfcec8; border-radius: 6px; overflow: hidden; }
+  .seg button { font: inherit; font-size: 13px; padding: 4px 12px; border: 0; background: #fff; color: #1f1f1d; cursor: pointer; }
+  .seg button + button { border-left: 1px solid #cfcec8; }
+  .seg button.on { background: #1f1f1d; color: #fff; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 6px 0 4px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 2px 9px; border-radius: 999px;
+          border: 1px solid #cfcec8; cursor: pointer; user-select: none; }
+  .chip i { width: 20px; height: 0; border-top: 2.5px solid; display: inline-block; }
+  .chip.off { opacity: 0.4; }
+  .chip.base { cursor: default; }
+  h4 { margin: 8px 0 0; font-size: 13px; font-weight: 600; text-align: center; }
+  svg { width: 100%; display: block; } svg text { font-family: inherit; }
+  .tip { position: fixed; pointer-events: none; background: #1f1f1d; color: #fff; font-size: 12px; padding: 6px 9px;
+         border-radius: 6px; opacity: 0; z-index: 5; line-height: 1.5; }
+  .note { color: #6b6a66; font-size: 12px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="row"><span class="lab">Show</span><span class="seg" id="fams"></span></div>
+<div class="chips" id="chips"></div>
+<div id="panels"></div>
+<div class="note" id="note"></div>
+<div class="tip" id="tip"></div>
+<script>
+const D = /*DATA*/null;
+const FAMS = [["SFT-medium and its RL runs", "base", "SFT-medium"], ["SFT-hard and its RL runs", "base", "SFT-hard"]];
+const famOf = m => (m.name === "SFT-medium" || m.start === "SFT-medium") ? 0 : 1;
+const CATS = [
+  { k: "overlap_low", name: "low-magnitude mask", c: "#2f6db3", rand: () => 0.3 },
+  { k: "overlap_prin", name: "principal mask", c: "#ee8659", rand: () => 0.3 },
+  { k: "overlap_prin_notlow", name: "principal and not low-magnitude", c: "#b07cd8", rand: (m, i) => m.density_prin_notlow[i] },
+];
+const st = { f: 0, off: new Set() };
+const N = D.layers * 7, W = 700, H = 190, P = { l: 40, r: 10, t: 8, b: 24 };
+const X = i => P.l + (i + 0.5) / N * (W - P.l - P.r), Y = v => P.t + (1 - v) * (H - P.t - P.b);
+const tip = document.getElementById("tip");
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const path = (vals, dash, col, w) => `<path d="${vals.map((v, i) => (i ? "L" : "M") + X(i).toFixed(1) + "," + Y(v).toFixed(1)).join("")}" fill="none" stroke="${col}" stroke-width="${w}" ${dash ? `stroke-dasharray="${dash}"` : ""}/>`;
+
+function panel(m, last) {
+  let o = "";
+  for (let v = 0; v <= 1.0001; v += 0.2)
+    o += `<line x1="${P.l}" x2="${W - P.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#ecebe6"/><text x="${P.l - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="#6b6a66">${v.toFixed(1)}</text>`;
+  for (let l = 0; l <= D.layers; l += 4) {
+    const x = P.l + l * 7 / N * (W - P.l - P.r);
+    o += `<line x1="${x}" x2="${x}" y1="${P.t}" y2="${H - P.b}" stroke="#f3f2ee"/><text x="${x}" y="${H - P.b + 14}" text-anchor="middle" font-size="11" fill="#6b6a66">${l}</text>`;
+  }
+  o += `<line x1="${P.l}" x2="${W - P.r}" y1="${H - P.b}" y2="${H - P.b}" stroke="#9a9994"/>`;
+  o += `<line x1="${P.l}" x2="${W - P.r}" y1="${Y(0.3)}" y2="${Y(0.3)}" stroke="#9a9a9a" stroke-width="1.3" stroke-dasharray="2 3"/>`;
+  if (!st.off.has("overlap_prin_notlow")) o += path(m.density_prin_notlow, "2 3", "#9b2335", 1.2);
+  CATS.forEach(c => { if (!st.off.has(c.k)) o += path(m[c.k], "", c.c, 1.6); });
+  o += `<line class="hv" x1="0" x2="0" y1="${P.t}" y2="${H - P.b}" stroke="#1f1f1d" stroke-width=".8" opacity="0"/><g class="dots"></g>`;
+  o += `<rect class="hit" x="${P.l}" y="${P.t}" width="${W - P.l - P.r}" height="${H - P.t - P.b}" fill="transparent"/>`;
+  return `<h4>${esc(m.name)} (vs ${esc(m.start)})</h4><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Layer-wise overlap, ${esc(m.name)}">${o}</svg>`;
+}
+
+function render() {
+  const el = document.getElementById("fams");
+  el.innerHTML = FAMS.map((f, i) => `<button data-i="${i}" class="${i === st.f ? "on" : ""}">${esc(f[0])}</button>`).join("");
+  el.onclick = e => { const i = e.target.dataset.i; if (i === undefined) return; st.f = +i; render(); };
+  document.getElementById("chips").innerHTML = CATS.map(c =>
+    `<span class="chip ${st.off.has(c.k) ? "off" : ""}" data-k="${c.k}"><i style="border-top-color:${c.c}"></i>${esc(c.name)}</span>`).join("") +
+    `<span class="chip base"><i style="border-top:2px dotted #9a9a9a"></i>random 0.30</span>` +
+    `<span class="chip base"><i style="border-top:2px dotted #9b2335"></i>random, principal and not low</span>`;
+  document.querySelectorAll(".chip[data-k]").forEach(c => c.onclick = () => { const k = c.dataset.k; st.off.has(k) ? st.off.delete(k) : st.off.add(k); render(); });
+  const ms = D.models.filter(m => famOf(m) === st.f);
+  const box = document.getElementById("panels");
+  box.innerHTML = ms.map((m, j) => panel(m, j === ms.length - 1)).join("") +
+    `<div style="text-align:center;font-size:11.5px;color:#3b3a36;margin-top:2px">layer (7 matrices each: q, k, v, o, gate, up, down); y: share of changed entries that fall inside the mask</div>`;
+  const svgs = [...box.querySelectorAll("svg")];
+  svgs.forEach((svg, j) => {
+    const m = ms[j], hit = svg.querySelector(".hit");
+    hit.onmousemove = e => {
+      const b = svg.getBoundingClientRect(), x = (e.clientX - b.left) * (W / b.width);
+      const i = Math.max(0, Math.min(N - 1, Math.floor((x - P.l) / (W - P.l - P.r) * N)));
+      const shown = CATS.filter(c => !st.off.has(c.k));
+      svgs.forEach((s, jj) => {
+        const hv = s.querySelector(".hv"); hv.setAttribute("x1", X(i)); hv.setAttribute("x2", X(i)); hv.setAttribute("opacity", 0.45);
+        s.querySelector(".dots").innerHTML = jj === j ? shown.map(c => `<circle cx="${X(i)}" cy="${Y(m[c.k][i])}" r="3.5" fill="${c.c}" stroke="#fff" stroke-width="1.2"/>`).join("") : "";
+      });
+      tip.innerHTML = `<b>${esc(m.name)}</b> (vs ${esc(m.start)})<br>layer ${Math.floor(i / 7)}, ${D.mods[i % 7]}_proj<br>` +
+        shown.map(c => `<span style="color:${c.c}">■</span> ${esc(c.name)}: ${m[c.k][i].toFixed(3)} <span style="opacity:.7">(random ${c.rand(m, i).toFixed(2)})</span>`).join("<br>");
+      tip.style.opacity = 1;
+      tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 6) + "px";
+      tip.style.top = Math.max(6, Math.min(e.clientY - 20, innerHeight - tip.offsetHeight - 6)) + "px";
+    };
+    hit.onmouseleave = () => { tip.style.opacity = 0; svgs.forEach(s => { s.querySelector(".hv").setAttribute("opacity", 0); s.querySelector(".dots").innerHTML = ""; }); };
+  });
+  document.getElementById("note").textContent =
+    `One panel per model, ${N} weight matrices each: the share of the entries the model changed (vs its starting point) that fall inside each mask of the starting weights. ` +
+    "Dotted: what a random update would give. Hover for the layer, matrix and values; click a category to hide it.";
+}
+render();
+</script>
+</body>
+</html>

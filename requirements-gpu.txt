@@ -1,0 +1,5 @@
+# Scoring, SFT and RL: needs a CUDA GPU.
+-r requirements.txt
+vllm  # sampling; also installs torch and transformers
+trl   # SFT and GRPO. Run `pip check` after installing: vllm and trl both pin transformers
+bitsandbytes  # 8-bit AdamW for RL (scripts/rl.py --optim adamw_bnb_8bit)

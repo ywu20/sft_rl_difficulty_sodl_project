@@ -83,30 +83,27 @@ src/                  code, imported by scripts and notebooks
   <step>/             one folder per step, with its README
 scripts/              command-line runs of each step
 notebooks/<step>/     notebooks per step: runs that need a GPU, and analysis that doesn't
+notebooks/analysis/   final analysis behind the blog: pass@k, output distribution, weights
 tests/                tests, runnable without a GPU or internet
 output/               results; not code
 ```
 
 ## Setup
 
-**Local, no GPU** (editing, tests, analysis notebooks):
+**Local, no GPU** (analysis notebooks):
 
 ```bash
 python3 -m venv .venv
 ```
 
 ```bash
-.venv/bin/python -m pip install ipykernel pandas pyarrow numpy datasets matplotlib "math-verify[antlr4_13_2]"
+.venv/bin/python -m pip install -r requirements.txt
 ```
 
-```bash
-.venv/bin/python tests/test_difficulty_bins.py
-```
-
-**GPU machine** (scoring and training): `vllm` needs a CUDA GPU, so install the full requirements there:
+**GPU machine** (scoring and training): `vllm` needs a CUDA GPU, so install the GPU requirements there:
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-gpu.txt
 ```
 
 ## Related work

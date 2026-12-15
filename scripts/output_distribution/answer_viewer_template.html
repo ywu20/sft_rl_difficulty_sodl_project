@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Answer distribution per problem: base, SFT and RL</title>
+<!-- KaTeX 0.16.22, embedded by answer_dist.py so the math renders without a CDN; fonts load from the CDN when online -->
+<style>/*KATEX_CSS*/</style>
+<script>/*KATEX_JS*/</script>
+<style>
+  :root { --surface: #ffffff; --text: #1f1f1d; --text-2: #6b6a66; --rule: #e3e2dd; --chip: #f4f3ef; --right: #e0312b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 12px 14px; background: var(--surface); color: var(--text);
+         font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .controls label { color: var(--text-2); font-size: 13px; }
+  input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1px solid #cfcec8; border-radius: 6px; width: 210px; }
+  .found { color: var(--text-2); font-size: 12.5px; }
+  select, button { font: inherit; font-size: 13px; padding: 4px 8px; border: 1px solid #cfcec8; border-radius: 6px;
+                   background: var(--surface); color: var(--text); }
+  button { cursor: pointer; }
+  button:hover, select:hover { border-color: #8a8985; }
+  button.primary { background: #1f1f1d; color: #fff; border-color: #1f1f1d; }
+  .head { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; margin-bottom: 6px; }
+  .head .id { font-weight: 600; }
+  .head .meta { color: var(--text-2); font-size: 13px; }
+  .head .meta b { color: var(--right); font-weight: 600; }
+  .problem { background: var(--chip); border-radius: 8px; padding: 8px 10px; max-height: 120px; overflow-y: auto;
+             font-size: 13.5px; margin-bottom: 8px; white-space: pre-wrap; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; margin: 2px 0 2px; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend i { width: 12px; height: 12px; border-radius: 2px; display: inline-block; border: 1px solid #33332f; }
+  .legend i.right { background: #fff; border: 2px solid var(--right); }
+  svg text { font-family: inherit; }
+  .tip { position: fixed; pointer-events: none; background: #1f1f1d; color: #fff; font-size: 12.5px; padding: 5px 8px;
+         border-radius: 6px; opacity: 0; transition: opacity .08s; max-width: 320px; z-index: 5; }
+  details { margin-top: 4px; font-size: 13px; color: var(--text-2); }
+  table { border-collapse: collapse; margin-top: 6px; font-size: 12.5px; color: var(--text); }
+  th, td { padding: 3px 8px; border-bottom: 1px solid var(--rule); text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  .note { color: var(--text-2); font-size: 12px; margin-top: 2px; }
+</style>
+</head>
+<body>
+<div class="controls">
+  <label for="grp">Base group</label>
+  <select id="grp"></select>
+  <label for="pid">Problem</label>
+  <select id="pid"></select>
+  <button id="prev" title="Previous problem">←</button>
+  <button id="next" title="Next problem">→</button>
+  <button id="rand" class="primary">Random problem</button>
+  <input id="find" type="search" placeholder="Find: problem id or words" aria-label="Find a problem by id or words in its text">
+  <span class="found" id="found"></span>
+</div>
+<div class="head"><span class="id" id="hid"></span><span class="meta" id="hmeta"></span></div>
+<div class="problem" id="ptext"></div>
+<div class="legend" id="legend"></div>
+<svg id="chart" width="100%" role="img" aria-label="Share of 64 answers per answer, for base, SFT and RL models"></svg>
+<div class="note">Each panel: the share of a model's 64 answers (base at temperature 0.6, fine-tuned models at 1.0) that give each answer. Answers on the x axis are the most common over all models; ✓ marks the right answer (any equivalent form), outlined in red. "No answer": no \boxed{} answer, almost always a response cut off at 4,096 tokens. Hover a bar for the count.</div>
+<details><summary>Show as a table</summary><div id="table"></div></details>
+<div class="tip" id="tip"></div>
+<script>
+const D = /*DATA*/null;
+const C = D.colors, RIGHT = "#e0312b";
+const GROUP_TEXT = { easy: "easy: base solved 7-10 of 10", medium: "medium: base solved 3-6 of 10",
+                     hard: "hard: base solved 1-2 of 10", never: "never solved: base solved 0 of 10" };
+const grp = document.getElementById("grp"), sel = document.getElementById("pid"), svg = document.getElementById("chart");
+const tip = document.getElementById("tip");
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const short = (s, n) => (s.length <= n ? s : s.slice(0, n - 1) + "…");
+const col = m => C[m] || C[m.split("_").pop()];
+const hatched = m => m.startsWith("rl_hard");
+
+grp.innerHTML = `<option value="all">all (${D.problems.length})</option>` +
+  Object.keys(D.groups).map(g => `<option value="${g}">${g} (${D.problems.filter(p => p.group === g).length})</option>`).join("");
+let pool = [];
+function fillProblems() {
+  pool = D.problems.filter(p => grp.value === "all" || p.group === grp.value);
+  sel.innerHTML = pool.map((p, i) => `<option value="${i}">${p.id} (${p.group})</option>`).join("");
+}
+// SVG text can't hold KaTeX, so axis labels, tooltips and table headers show simple LaTeX as plain text:
+// \frac{a}{b} -> a/b, \sqrt{x} -> √x, \pi -> π, x^{2} -> x², ^\circ -> °
+const SUP = { 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹", "-": "⁻" };
+function plain(s) {
+  let t = String(s), prev;
+  const grp = (x) => /^[\w.]+$/.test(x) ? x : `(${x})`;
+  do {
+    prev = t;
+    t = t.replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, (_, a, b) => `${grp(a)}/${grp(b)}`)
+         .replace(/\\binom\{([^{}]*)\}\{([^{}]*)\}/g, "C($1,$2)")
+         .replace(/\\sqrt\{([^{}]*)\}/g, (_, a) => "√" + grp(a))
+         .replace(/\\(?:text|mathrm|boxed|operatorname)\{([^{}]*)\}/g, "$1");
+  } while (t !== prev);
+  return t.replace(/\^\{?\\circ\}?/g, "°").replace(/\\circ/g, "°")
+          .replace(/\^\{([0-9-]+)\}|\^([0-9])/g, (_, a, b) => [...(a || b)].map(c => SUP[c] || c).join(""))
+          .replace(/\\pi/g, "π").replace(/\\cdot/g, "·").replace(/\\in/g, "∈").replace(/\\infty/g, "∞")
+          .replace(/\\lfloor/g, "⌊").replace(/\\rfloor/g, "⌋").replace(/\\ln/g, "ln").replace(/\\(left|right)/g, "")
+          .replace(/\\[,;!]|\\ /g, "").replace(/[{}]/g, "").replace(/\s+/g, " ").trim();
+}
+function label(p, k) {
+  if (k === "<correct>") return short(plain(p.answer), 12) + " ✓";
+  return k === "<none>" ? "no answer" : short(plain(k), 12);
+}
+
+function draw() {
+  const p = pool[+sel.value];
+  document.getElementById("hid").textContent = p.id;
+  document.getElementById("hmeta").innerHTML = `${GROUP_TEXT[p.group]} &nbsp;·&nbsp; right answer: <b>$${esc(p.answer)}$</b>`;
+  document.getElementById("ptext").textContent = p.problem;
+  const legendItems = [["base", "Base"]].concat(D.sfts.map(m => [m, D.models[m]]), D.rls.map(m => [m, D.models[m]]));
+  document.getElementById("legend").innerHTML = legendItems.map(([m, t]) =>
+    `<span><i style="background:${col(m)}${hatched(m) ? ";background-image:repeating-linear-gradient(45deg,transparent 0 2px,rgba(255,255,255,.75) 2px 3.5px)" : ""}"></i>${esc(t)}</span>`).join("") +
+    `<span><i class="right"></i>right answer</span>`;
+
+  const W = Math.max(svg.parentNode.clientWidth - 2 || 900, 760), padL = 38, gapX = 16, padR = 4;
+  const unit = (W - padL - padR - 2 * gapX) / 4.4, widths = [unit, 1.4 * unit, 2 * unit];
+  const ph = 190, titleH = 22, labH = 66;
+  const n = p.keys.length, ri = p.keys.indexOf("<correct>");
+  const panels = [{ title: "Base", models: ["base"] }, { title: "SFT", models: D.sfts }, { title: "RL", models: D.rls }];
+  let out = `<defs><pattern id="hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+    <rect width="1.4" height="4" fill="rgba(255,255,255,0.75)"></rect></pattern></defs>`;
+  let x0 = padL;
+  panels.forEach((pn, c) => {
+    const w = widths[c], y0 = titleH, step = w / n;
+    out += `<text x="${x0 + w / 2}" y="${y0 - 7}" text-anchor="middle" font-size="13" font-weight="600" fill="#1f1f1d">${esc(pn.title)}</text>`;
+    [0, 0.25, 0.5, 0.75, 1].forEach(t => {
+      const yy = y0 + ph * (1 - t);
+      out += `<line x1="${x0}" x2="${x0 + w}" y1="${yy}" y2="${yy}" stroke="${t ? "#ecebe6" : "#9a9994"}" ${t ? 'stroke-dasharray="3 3"' : ""}></line>`;
+      if (c === 0) out += `<text x="${x0 - 5}" y="${yy + 4}" text-anchor="end" font-size="10.5" fill="#6b6a66">${t}</text>`;
+    });
+    const bw = (step * 0.82) / pn.models.length;
+    p.keys.forEach((k, i) => {
+      pn.models.forEach((m, j) => {
+        const v = p.counts[m][i] / 64, h = ph * v, isR = i === ri;
+        const bx = x0 + i * step + step * 0.09 + j * bw;
+        const tipText = `${esc(D.models[m])}: ${esc(label(p, k))}, ${p.counts[m][i]} of 64 (${v.toFixed(2)})`;
+        out += `<rect x="${bx}" y="${y0 + ph - h}" width="${Math.max(bw - 0.8, 1)}" height="${Math.max(h, isR ? 1.5 : 0)}" fill="${col(m)}"
+                 stroke="${isR ? RIGHT : "#33332f"}" stroke-width="${isR ? 1.6 : 0.4}"></rect>`;
+        if (hatched(m) && h > 0) out += `<rect x="${bx}" y="${y0 + ph - h}" width="${Math.max(bw - 0.8, 1)}" height="${h}" fill="url(#hatch)" pointer-events="none"></rect>`;
+        out += `<rect x="${bx}" y="${y0}" width="${bw}" height="${ph}" fill="transparent" data-tip="${tipText}"></rect>`;
+      });
+      const lx = x0 + (i + 0.5) * step, ly = y0 + ph + 10;
+      out += `<text transform="translate(${lx},${ly}) rotate(-40)" text-anchor="end" font-size="10.5"
+               fill="${i === ri ? RIGHT : "#1f1f1d"}" ${i === ri ? 'font-weight="600"' : ""}>${esc(label(p, k))}</text>`;
+    });
+    x0 += w + gapX;
+  });
+  out += `<text transform="translate(11,${titleH + ph / 2}) rotate(-90)" text-anchor="middle" font-size="10.5" fill="#6b6a66">share of 64</text>`;
+  svg.setAttribute("viewBox", `0 0 ${W} ${titleH + ph + labH}`);
+  svg.removeAttribute("height");
+  svg.innerHTML = out;
+
+  const models = Object.keys(D.models);
+  document.getElementById("table").innerHTML = `<table><tr><th>model</th>${p.keys.map(k => `<th>${esc(label(p, k))}</th>`).join("")}</tr>` +
+    models.map(m => `<tr><td>${esc(D.models[m])}</td>${p.counts[m].map(c => `<td>${c}</td>`).join("")}</tr>`).join("") +
+    `</table><div class="note">Counts out of 64.</div>`;
+  if (window.renderMathInElement) {
+    const opts = { throwOnError: false, delimiters: [
+      { left: "$$", right: "$$", display: true }, { left: "\\[", right: "\\]", display: true },
+      { left: "$", right: "$", display: false }, { left: "\\(", right: "\\)", display: false }] };
+    renderMathInElement(document.getElementById("hmeta"), opts);
+    renderMathInElement(document.getElementById("ptext"), opts);
+  }
+}
+svg.addEventListener("mousemove", e => {
+  const t = e.target.getAttribute && e.target.getAttribute("data-tip");
+  if (!t) { tip.style.opacity = 0; return; }
+  tip.textContent = t; tip.style.opacity = 1;
+  tip.style.left = Math.min(e.clientX + 12, window.innerWidth - tip.offsetWidth - 6) + "px";
+  tip.style.top = (e.clientY + 14) + "px";
+});
+svg.addEventListener("mouseleave", () => (tip.style.opacity = 0));
+grp.onchange = () => { fillProblems(); sel.value = Math.floor(Math.random() * pool.length); draw(); };
+sel.onchange = draw;
+document.getElementById("rand").onclick = () => { sel.value = Math.floor(Math.random() * pool.length); draw(); };
+// Find: an id ("dsr_00077", "77") or words that all appear in the problem text. Enter jumps to the next match.
+const find = document.getElementById("find"), found = document.getElementById("found");
+let hits = [], hitAt = -1;
+function search() {
+  const q = find.value.trim().toLowerCase();
+  if (!q) { hits = []; found.textContent = ""; return; }
+  const words = q.split(/\s+/), num = /^\d+$/.test(q) ? q.padStart(5, "0") : null;
+  hits = D.problems.filter(p => {
+    const id = p.id.toLowerCase();
+    if (id === q || (num && id.endsWith("_" + num))) return true;
+    const text = (p.problem + " " + p.id).toLowerCase();
+    return words.every(w => text.includes(w));
+  });
+  hitAt = -1;
+  showHit();
+}
+function showHit() {
+  if (!hits.length) { found.textContent = "no match"; return; }
+  hitAt = (hitAt + 1) % hits.length;
+  const p = hits[hitAt];
+  if (grp.value !== "all" && grp.value !== p.group) { grp.value = "all"; fillProblems(); }
+  sel.value = pool.indexOf(p);
+  found.textContent = hits.length === 1 ? "1 match" : `match ${hitAt + 1} of ${hits.length} (Enter for next)`;
+  draw();
+}
+find.addEventListener("input", search);
+find.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); hits.length ? showHit() : search(); } });
+document.getElementById("prev").onclick = () => { sel.value = (+sel.value - 1 + pool.length) % pool.length; draw(); };
+document.getElementById("next").onclick = () => { sel.value = (+sel.value + 1) % pool.length; draw(); };
+window.addEventListener("resize", draw);
+fillProblems();
+sel.value = Math.floor(Math.random() * pool.length);
+draw();
+</script>
+</body>
+</html>

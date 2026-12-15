@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pass@k: base, SFT and RL</title>
+<style>
+  body { margin: 0; padding: 10px 12px; background: #fff; color: #1f1f1d;
+         font: 13.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 8px; }
+  .lab { color: #6b6a66; font-size: 13px; }
+  .seg { display: inline-flex; flex-wrap: wrap; border: 1px solid #cfcec8; border-radius: 6px; overflow: hidden; }
+  .seg button { font: inherit; font-size: 13px; padding: 4px 10px; border: 0; background: #fff; color: #1f1f1d; cursor: pointer; }
+  .seg button + button { border-left: 1px solid #cfcec8; }
+  .seg button.on { background: #1f1f1d; color: #fff; }
+  .seg button:disabled { color: #b9b8b2; cursor: default; }
+  #view { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; background: #cfcec8; width: 100%; max-width: 620px; }
+  #view button { border: 0; grid-column: span 2; white-space: nowrap; }
+  #view button:nth-child(n+4) { grid-column: span 3; }
+  .row.compare { flex-wrap: nowrap; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 4px 0 2px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 2px 9px; border-radius: 999px;
+          border: 1px solid #cfcec8; cursor: pointer; user-select: none; }
+  .chip i { width: 22px; height: 0; border-top: 2.5px solid; display: inline-block; }
+  .chip.off { opacity: 0.4; }
+  .panels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  .panel h4 { margin: 4px 0 0; text-align: center; font-size: 11px; font-weight: 600; min-height: 2.6em; }
+  svg { width: 100%; display: block; } svg text { font-family: inherit; }
+  .tip { position: fixed; pointer-events: none; background: #1f1f1d; color: #fff; font-size: 12px; padding: 6px 9px;
+         border-radius: 6px; opacity: 0; z-index: 5; line-height: 1.5; }
+  #analysis { border-left: 3px solid #1f1f1d; background: #faf9f6; padding: 8px 12px; margin: 10px 0 2px; line-height: 1.55; }
+  #analysis h4 { margin: 0 0 4px; font-size: 14px; }
+  #analysis p { margin: 4px 0; }
+  #analysis ul { margin: 4px 0; padding-left: 18px; }
+  .note { color: #6b6a66; font-size: 12px; margin-top: 6px; }
+    html, body { overflow-x: hidden; }
+</style>
+</head>
+<body>
+<div class="row compare"><span class="lab">Compare</span><span class="seg" id="view"></span></div>
+<div class="row"><span class="lab">Group test problems by</span><span class="seg" id="by"></span></div>
+<div class="chips" id="chips"></div>
+<div class="panels" id="panels"></div>
+<div id="analysis"></div>
+<div class="note" id="note"></div>
+<div class="tip" id="tip"></div>
+<script>
+const D = /*DATA*/null;
+const KS = [1, 2, 4, 8, 16, 32, 64];
+const G = ["easy", "medium", "hard", "never"];
+const CUT = { easy: "7-10", medium: "3-6", hard: "1-2", never: "0" };
+const VIEWS = {
+  sft:    { label: "Base + SFT", models: ["base", "sft_easy", "sft_medium", "sft_hard"], regroup: false },
+  medium: { label: "RL from SFT-medium", models: ["sft_medium", "rl_medium_1-2", "rl_medium_3-4", "rl_medium_5-7"], regroup: true },
+  hard:   { label: "RL from SFT-hard", models: ["sft_hard", "rl_hard_1-2", "rl_hard_5-7"], regroup: true },
+  s57:    { label: "Same bin 5-7, different start", models: ["sft_medium", "sft_hard", "rl_medium_5-7", "rl_hard_5-7"], regroup: true },
+  s12:    { label: "Same bin 1-2, different start", models: ["sft_medium", "sft_hard", "rl_medium_1-2", "rl_hard_1-2"], regroup: true },
+};
+const st = { view: "sft", by: "base", off: new Set() };
+const T = m => m === "base" ? "0.6" : "1.0";
+const S = m => D.series.find(s => s.model === m && s.T === T(m));
+const startOf = m => m === "base" ? null : m.startsWith("sft") ? m : m.startsWith("rl_medium") ? "sft_medium" : "sft_hard";
+const scorer = m => startOf(m) === "sft_medium" ? "m" : "h";
+const regrouped = () => st.by === "own" && VIEWS[st.view].regroup;
+const key = (m, g) => regrouped() ? `${scorer(m)}:${CUT[g]}` : g;
+const val = (m, g, k) => S(m).curves[key(m, g)][k - 1];
+const col = m => D.colors[m];
+const dash = m => m === "base" ? "2 3" : (m.startsWith("rl_hard") || m === "sft_hard") ? "6 4" : "";
+const name = m => D.models[m] + ` (T ${T(m)})`;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const tip = document.getElementById("tip");
+
+function seg(id, opts, k, disabled) {
+  const el = document.getElementById(id);
+  el.innerHTML = opts.map(([v, t]) => `<button data-v="${v}" class="${st[k] === v ? "on" : ""}" ${disabled && disabled(v) ? "disabled" : ""}>${esc(t)}</button>`).join("");
+  el.onclick = e => { const v = e.target.dataset.v; if (v === undefined || e.target.disabled) return; st[k] = v; if (k === "view") st.off.clear(); render(); };
+}
+
+function title(g) {
+  if (!regrouped()) return `${g} (base score ${CUT[g]})`;
+  const starts = [...new Set(VIEWS[st.view].models.map(startOf))];
+  return `${g} (${starts.map(s => D.models[s]).join(" / ")} score ${CUT[g]}, n = ${starts.map(s => D.counts[`${s === "sft_medium" ? "m" : "h"}:${CUT[g]}`]).join(" / ")})`;
+}
+
+function render() {
+  const V = VIEWS[st.view];
+  seg("view", Object.entries(VIEWS).map(([k, v]) => [k, v.label]), "view");
+  seg("by", [["base", "base model difficulty scores"], ["own", "each model's own difficulty score"]], "by", v => v === "own" && !V.regroup);
+  const shown = V.models.filter(m => S(m) && !st.off.has(m));
+  document.getElementById("chips").innerHTML = V.models.filter(m => S(m)).map(m =>
+    `<span class="chip ${st.off.has(m) ? "off" : ""}" data-m="${m}"><i style="border-top-color:${col(m)};${dash(m) ? "border-top-style:dashed" : ""}"></i>${esc(name(m))}</span>`).join("");
+  document.querySelectorAll(".chip").forEach(c => c.onclick = () => { const m = c.dataset.m; st.off.has(m) ? st.off.delete(m) : st.off.add(m); render(); });
+
+  const W = 300, H = 230, P = { l: 42, r: 8, t: 8, b: 30 };
+  const X = k => P.l + Math.log2(k) / 6 * (W - P.l - P.r);
+  document.getElementById("panels").innerHTML = G.map(g => {
+    if (!shown.length) return `<div class="panel"><h4>${esc(title(g))}</h4></div>`;
+    const vals = shown.flatMap(m => KS.map(k => val(m, g, k)));
+    let lo = Math.min(...vals), hi = Math.max(...vals); const pad = Math.max(0.004, 0.08 * (hi - lo));
+    lo = Math.max(0, lo - pad); hi = Math.min(1.003, hi + pad);
+    const Y = v => P.t + (1 - (v - lo) / (hi - lo)) * (H - P.t - P.b);
+    const span = hi - lo, step = span > 0.5 ? 0.2 : span > 0.25 ? 0.1 : span > 0.1 ? 0.05 : span > 0.05 ? 0.025 : 0.01;
+    let o = "";
+    for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9; v += step)
+      o += `<line x1="${P.l}" x2="${W - P.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#ecebe6"/><text x="${P.l - 5}" y="${Y(v) + 4}" text-anchor="end" font-size="10.5" fill="#6b6a66">${v.toFixed(step < 0.05 ? 3 : step < 0.1 ? 2 : 1)}</text>`;
+    KS.forEach(k => o += `<line x1="${X(k)}" x2="${X(k)}" y1="${P.t}" y2="${H - P.b}" stroke="#f3f2ee"/><text x="${X(k)}" y="${H - P.b + 14}" text-anchor="middle" font-size="10.5" fill="#6b6a66">${k}</text>`);
+    o += `<line x1="${P.l}" x2="${W - P.r}" y1="${H - P.b}" y2="${H - P.b}" stroke="#9a9994"/><text x="${(P.l + W - P.r) / 2}" y="${H - 3}" text-anchor="middle" font-size="11" fill="#3b3a36">k</text>`;
+    shown.forEach(m => {
+      const pts = KS.map(k => [X(k), Y(val(m, g, k))]);
+      o += `<path d="${pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join("")}" fill="none" stroke="${col(m)}" stroke-width="2" stroke-dasharray="${dash(m)}"/>`;
+      o += pts.map(p => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.6" fill="${col(m)}"/>`).join("");
+    });
+    o += `<line class="hv" x1="0" x2="0" y1="${P.t}" y2="${H - P.b}" stroke="#1f1f1d" stroke-width=".8" opacity="0"/>`;
+    o += `<rect class="hit" data-g="${g}" x="${P.l - 6}" y="${P.t}" width="${W - P.l - P.r + 12}" height="${H - P.t - P.b}" fill="transparent"/>`;
+    return `<div class="panel"><h4>${esc(title(g))}</h4><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="pass@k, ${g} problems">${o}</svg></div>`;
+  }).join("");
+  document.querySelectorAll(".hit").forEach(r => {
+    r.onmousemove = e => {
+      const b = r.ownerSVGElement.getBoundingClientRect(), x = (e.clientX - b.left) * (W / b.width);
+      const k = KS[Math.max(0, Math.min(6, Math.round((x - P.l) / (W - P.l - P.r) * 6)))];
+      document.querySelectorAll(".hv").forEach(l => { l.setAttribute("x1", X(k)); l.setAttribute("x2", X(k)); l.setAttribute("opacity", 0.45); });
+      const g = r.dataset.g, rows = shown.map(m => [m, val(m, g, k)]).sort((a, c) => c[1] - a[1]);
+      tip.innerHTML = `<b>${esc(g)}, pass@${k}</b><br>` + rows.map(([m, v]) => `<span style="color:${col(m)}">■</span> ${esc(name(m))}: ${v.toFixed(3)}`).join("<br>");
+      tip.style.opacity = 1;
+      tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 6) + "px";
+      tip.style.top = Math.max(6, Math.min(e.clientY - 20, innerHeight - tip.offsetHeight - 6)) + "px";
+    };
+    r.onmouseleave = () => { tip.style.opacity = 0; document.querySelectorAll(".hv").forEach(l => l.setAttribute("opacity", 0)); };
+  });
+  analysis();
+  document.getElementById("note").textContent =
+    "64 answers per problem, up to 4,096 tokens; unbiased pass@k (Chen et al., 2021). Base model at T 0.6, fine-tuned models at T 1.0. " +
+    "Dotted: base; dashed: SFT-hard and the runs started from it. Hover for values; click a model to hide it. " +
+    (regrouped() ? "Regrouped: each model is shown on the groups of its own SFT start (that SFT model's score out of 10 answers at T 1.0, separate from the 64 used here; same cut-offs as the base groups), so in the same-bin views the two families cover different problems."
+                 : "Groups: the base model's score out of 10 (200 problems each).");
+}
+
+// ---- analysis text: every number computed from the data for the current view and grouping ----
+const f3 = v => v.toFixed(3), sg = v => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(3);
+const SM = 0.005;
+function analysis() {
+  const V = VIEWS[st.view], el = document.getElementById("analysis");
+  const grp = regrouped() ? "groups from each SFT start's own score" : "base-model groups";
+  let o;
+  if (st.view === "sft") {
+    const sfts = ["sft_easy", "sft_medium", "sft_hard"];
+    const d64 = G.map(g => [g, sfts.reduce((a, m) => a + val(m, g, 64) - val("base", g, 64), 0) / 3]);
+    const best = d64.reduce((a, b) => b[1] > a[1] ? b : a);
+    o = `<h4>SFT expands what the model can solve</h4>` +
+        `<p>The pass@64 gain over the base model is largest on <i>${best[0]}</i> problems (${sg(best[1])} on average). ` +
+        `On base-model <i>never</i> problems, which the base model failed in all 10 scoring tries, pass@64 goes from ${f3(val("base", "never", 64))} to ${sfts.map(m => f3(val(m, "never", 64))).join(", ")} (SFT-easy, -medium, -hard). ` +
+        `So SFT on teacher solutions also solves problems the base model misses with 64 tries.</p>` +
+        `<p>The three SFT models are close to each other. SFT-easy is slightly lower, plausibly because the base model already solves easy problems, so that training set teaches less.</p>`;
+  } else if (st.view === "medium" || st.view === "hard") {
+    const start = V.models[0], runs = V.models.slice(1);
+    o = `<h4>RL sharpens instead of expanding (${grp})</h4><p>Change from ${D.models[start]}, pass@1 / pass@64:</p><ul>` +
+        runs.map(m => `<li>${D.models[m]}: ${G.map(g => `${g} ${sg(val(m, g, 1) - val(start, g, 1))} / ${sg(val(m, g, 64) - val(start, g, 64))}`).join("; ")}</li>`).join("") + `</ul>`;
+    const best = runs.map(m => [m, G.reduce((a, g) => a + val(m, g, 1) - val(start, g, 1), 0)]).reduce((a, b) => b[1] > a[1] ? b : a);
+    const drop = runs.filter(m => val(m, "hard", 64) < val(start, "hard", 64) - SM && val(m, "never", 64) < val(start, "never", 64) - SM).length;
+    o += `<p>At k = 1, ${D.models[best[0]]} gains the most. At k = 64, ${drop} of ${runs.length} runs end below ${D.models[start]} on both the hard and never groups: ` +
+         `RL makes the model more reliable on problems it can already solve, but slightly shrinks the set it can solve with many tries, the sharpening pattern of Yue et al. (2025).</p>`;
+  } else {
+    const bin = st.view === "s57" ? "5-7" : "1-2", a = `rl_medium_${bin}`, h = `rl_hard_${bin}`;
+    let mx = 0; G.forEach(g => [1, 64].forEach(k => mx = Math.max(mx, Math.abs(val(a, g, k) - val(h, g, k)))));
+    o = `<h4>Same RL bin ${bin}, different SFT start (${grp})</h4><ul>` +
+        G.map(g => `<li>${g}: pass@1 ${f3(val(a, g, 1))} vs. ${f3(val(h, g, 1))}; pass@64 ${f3(val(a, g, 64))} vs. ${f3(val(h, g, 64))}</li>`).join("") +
+        `</ul><p>(from SFT-medium vs. from SFT-hard). ${mx < 0.05 ? `The starting point matters little (at most ${mx.toFixed(3)} apart), likely because SFT-medium and SFT-hard are already very similar.` : `The two starts differ by up to ${mx.toFixed(3)}.`}</p>`;
+  }
+  el.innerHTML = o;
+}
+
+render();
+</script>
+</body>
+</html>
