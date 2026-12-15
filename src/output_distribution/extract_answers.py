@@ -11,7 +11,7 @@ expression anywhere in the text, which for a truncated response is not an answer
 Two sources:
     test  yuqing-wu/sodl-eval-pass64-t1, and TW3196/sodl-test-pass64-t1 for SFT-easy: 9 models x 800 test
           problems x 64 answers (T 1.0, same settings and seed), except base: T 0.6 / top-p 0.95 (its better
-          temperature), from output/test_pass64_t06/base/ (run on Colab)
+          temperature), from yuqing-wu/sodl-eval-pass64-t06
     val   yuqing-wu/sodl-rl-sft-*/val/step_*.parquet: 5 RL runs x steps 0-150 x 500
           validation problems x 8 answers (T 0.6); step 0 is the SFT start
 
@@ -32,9 +32,9 @@ from huggingface_hub import snapshot_download
 TEST_REPO = "yuqing-wu/sodl-eval-pass64-t1"
 TEST_MODELS = ["base", "sft_easy", "sft_medium", "sft_hard", "rl_medium_1-2", "rl_medium_3-4", "rl_medium_5-7",
                "rl_hard_1-2", "rl_hard_5-7"]
-TEST_SOURCE = {"sft_easy": "TW3196/sodl-test-pass64-t1"}  # every other model: TEST_REPO
+TEST_SOURCE = {"sft_easy": "TW3196/sodl-test-pass64-t1",  # every other model: TEST_REPO
+               "base": "yuqing-wu/sodl-eval-pass64-t06"}  # base at T 0.6, its better temperature
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-TEST_LOCAL = {"base": os.path.join(REPO, "output", "test_pass64_t06")}  # base at T 0.6, read from disk
 GROUPS = ["easy", "medium", "hard", "never"]
 RUN_REPOS = {"rl_medium_1-2": "yuqing-wu/sodl-rl-sft-medium-1-2", "rl_medium_3-4": "yuqing-wu/sodl-rl-sft-medium-3-4",
              "rl_medium_5-7": "yuqing-wu/sodl-rl-sft-medium-5-7",
@@ -59,7 +59,7 @@ def answer_key(response):
 def load_test(models=TEST_MODELS):
     parts = []
     for m in models:
-        root = TEST_LOCAL.get(m) or snapshot_download(TEST_SOURCE.get(m, TEST_REPO), repo_type="dataset",
+        root = snapshot_download(TEST_SOURCE.get(m, TEST_REPO), repo_type="dataset",
                                                       allow_patterns=[f"{m}/{g}.parquet" for g in GROUPS])
         for g in GROUPS:
             d = pd.read_parquet(os.path.join(root, m, f"{g}.parquet"), columns=KEEP + ["response"])

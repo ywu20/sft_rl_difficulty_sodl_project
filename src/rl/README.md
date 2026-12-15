@@ -15,7 +15,7 @@ Re-score new problems with each SFT model, then train GRPO on problems of one di
 | Max tokens | 4,096 |
 | Bins (correct out of 10) | 1-2, 3-4, 5-7; each score gets an equal share of the bin |
 | Training problems per run | 1,000 |
-| Validation set | 500 problems, 50 for each score 1-10 (from SFT-medium's scores) |
+| Validation set | 500 problems per SFT model, 50 for each score 1-10 of that model's scores |
 | Seed | 0 |
 
 **GRPO**
@@ -45,7 +45,7 @@ Re-score new problems with each SFT model, then train GRPO on problems of one di
 
 1. **Re-score** 14,000 new problems with each SFT model: the difficulty-bins script with the SFT checkpoint, 10 answers per problem at temperature 1.0 (`--no-splits`, so only the count of correct answers is kept).
 2. **Pick training problems** (`pick`): for a bin such as 1-2, take an equal share of problems from each score (500 scoring 1, 500 scoring 2), each score drawn with its own fixed seed. 1,000 problems per run, saved as `train.parquet` on the first job and never redrawn.
-3. **Validation set:** 50 problems of every score 1-10 from SFT-medium's scores, drawn once and shared by all runs. Training problems are drawn from the rest, so the two never overlap.
+3. **Validation set:** for each SFT model, 50 problems of every score 1-10 from its own scores, drawn once and shared by all runs from that model. Training problems are drawn from the rest, so the two never overlap.
 
 **One rollout step**
 
@@ -68,10 +68,14 @@ Re-score the problems with each SFT model (likewise with `medium`):
 python scripts/difficulty_bins.py --model output/sft_v2/hard/checkpoint-120 --temperature 1.0 --top-p 1.0 --skip 10000 --n 14000 --no-splits --out-dir output/rescore_sft_hard
 ```
 
-Or download our re-scoring and SFT checkpoints instead:
+Or download our SFT checkpoint and re-scoring instead (likewise with `hard`):
 
 ```bash
-bash scripts/rl_fetch.sh medium
+hf download yuqing-wu/sodl-sft-medium --include 'checkpoint-120/*' --local-dir output/sft_v2/medium
+```
+
+```bash
+hf download yuqing-wu/sodl-rescore-sft-medium problems.parquet settings.json --repo-type dataset --local-dir output/rescore_sft_medium
 ```
 
 One GRPO run (here SFT-hard on bin 1-2; `--sft` defaults to medium):
@@ -102,5 +106,5 @@ The other settings above are the scripts' defaults. A run writes to `output/rl/s
 | `scripts/rl.py` | one GRPO run |
 | `scripts/rl_validate.py` | validates a run's checkpoints |
 | `scripts/rl.sbatch`, `scripts/rl_validate.sbatch`, `scripts/rl_chain.sh` | the Slurm jobs we used |
-| `scripts/rl_fetch.sh`, `scripts/rl_push.sh` | download a run's inputs from / upload a run to Hugging Face |
+| `scripts/rl_fetch.sh`, `scripts/rl_push.sh` | download a run's inputs from / upload a run to Hugging Face (on our cluster) |
 | `notebooks/rl/` | re-scoring analysis, training and validation curves, zero-advantage groups |
